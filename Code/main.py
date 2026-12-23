@@ -8,7 +8,7 @@ from effects import heal, sword_rain
 from entity import AllSprites, Sprite
 from fly import Fly
 from humanoid import Humanoid
-from interface import BossHealthBar, UserInterface
+from interface import BossHealthBar, ControlsOverlay, UserInterface
 from mainmenu import MainMenuManager, Transition
 from monstrosity import Monstrosity
 from noliictu import Noliictu
@@ -95,73 +95,76 @@ def noliictu_intro_dialogue(game, noliictu):
     game.paused = False
 
 
-def show_ending_screen(game):
-    """Display 'THE END' followed by 'Thank You For Playing!', then return to Cervus's empty arena."""
+def _show_title_card(game, heading, subtitle, prompt):
+    """Display a single atmospheric full-screen title card with fade-in."""
     game.paused = True
     title_font = pygame.font.Font(resource_path('Assets', 'Fonts', 'm5x7.ttf'), 76)
     sub_font = pygame.font.Font(resource_path('Assets', 'Fonts', 'm5x7.ttf'), 28)
     hint_font = pygame.font.Font(resource_path('Assets', 'Fonts', 'm5x7.ttf'), 20)
 
-    screens = [
-        (
-            "THE END",
-            "The timeline has been woven.",
-            "Press SPACE / ENTER or Click to continue",
-        ),
-        (
-            "Thank You For Playing!",
-            "The Time Weaver",
-            "Press SPACE / ENTER or Click to return to the arena",
-        ),
-    ]
-
     fade_surf = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT))
     fade_surf.fill((0, 0, 0))
     pygame.event.clear()
 
-    for heading, subtitle, prompt in screens:
-        if not game.running:
-            break
+    title_surf = title_font.render(heading, True, (255, 230, 150))
+    sub_surf = sub_font.render(subtitle, True, (235, 235, 235))
+    hint_surf = hint_font.render(prompt, True, (170, 170, 170))
 
-        title_surf = title_font.render(heading, True, (255, 230, 150))
-        sub_surf = sub_font.render(subtitle, True, (235, 235, 235))
-        hint_surf = hint_font.render(prompt, True, (170, 170, 170))
+    title_rect = title_surf.get_rect(center=(WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2 - 36))
+    sub_rect = sub_surf.get_rect(center=(WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2 + 16))
+    hint_rect = hint_surf.get_rect(center=(WINDOW_WIDTH // 2, WINDOW_HEIGHT - 36))
 
-        title_rect = title_surf.get_rect(center=(WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2 - 36))
-        sub_rect = sub_surf.get_rect(center=(WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2 + 16))
-        hint_rect = hint_surf.get_rect(center=(WINDOW_WIDTH // 2, WINDOW_HEIGHT - 36))
+    start_ms = pygame.time.get_ticks()
+    fade_ms = 700
+    waiting = True
 
-        start_ms = pygame.time.get_ticks()
-        fade_ms = 700
-        waiting = True
+    while waiting and game.running:
+        elapsed = pygame.time.get_ticks() - start_ms
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                game.running = False
+                waiting = False
+                break
+            if elapsed >= 350 and event.type in (pygame.KEYDOWN, pygame.MOUSEBUTTONDOWN):
+                if event.type == pygame.KEYDOWN and event.key not in (pygame.K_SPACE, pygame.K_RETURN, pygame.K_ESCAPE):
+                    continue
+                waiting = False
+                break
 
-        while waiting and game.running:
-            elapsed = pygame.time.get_ticks() - start_ms
-            for event in pygame.event.get():
-                if event.type == pygame.QUIT:
-                    game.running = False
-                    waiting = False
-                    break
-                if elapsed >= 350 and event.type in (pygame.KEYDOWN, pygame.MOUSEBUTTONDOWN):
-                    if event.type == pygame.KEYDOWN and event.key not in (pygame.K_SPACE, pygame.K_RETURN, pygame.K_ESCAPE):
-                        continue
-                    waiting = False
-                    break
+        game.screen.fill((0, 0, 0))
+        game.screen.blit(title_surf, title_rect)
+        game.screen.blit(sub_surf, sub_rect)
+        if elapsed >= fade_ms:
+            game.screen.blit(hint_surf, hint_rect)
+        else:
+            alpha = int(255 * (1.0 - elapsed / fade_ms))
+            fade_surf.set_alpha(max(0, min(255, alpha)))
+            game.screen.blit(fade_surf, (0, 0))
 
-            game.screen.fill((0, 0, 0))
-            game.screen.blit(title_surf, title_rect)
-            game.screen.blit(sub_surf, sub_rect)
-            if elapsed >= fade_ms:
-                game.screen.blit(hint_surf, hint_rect)
-            else:
-                alpha = int(255 * (1.0 - elapsed / fade_ms))
-                fade_surf.set_alpha(max(0, min(255, alpha)))
-                game.screen.blit(fade_surf, (0, 0))
-
-            pygame.display.update()
-            game.clock.tick(FRAMERATE)
+        pygame.display.update()
+        game.clock.tick(FRAMERATE)
 
     game.paused = False
+
+
+def show_end_screen(game):
+    """Display only 'THE END' screen after defeating Cervus."""
+    _show_title_card(
+        game,
+        "THE END",
+        "The timeline has been woven.",
+        "Press SPACE / ENTER or Click to continue",
+    )
+
+
+def show_thank_you_screen(game):
+    """Display 'Thank You For Playing!' screen before returning to Start screen."""
+    _show_title_card(
+        game,
+        "Thank You For Playing!",
+        "The Time Weaver",
+        "Press SPACE / ENTER or Click to return to Main Menu",
+    )
 
 
 class Game:
@@ -222,6 +225,7 @@ class Game:
         #main menu n ui thingy----------------------------------------
         self.menu_manager = MainMenuManager(self.screen, self)
         self.ui = UserInterface(self.screen)
+        self.controls_overlay = ControlsOverlay(WINDOW_WIDTH, WINDOW_HEIGHT)
 
         boss_bar_w = 360
         boss_bar_pos = (WINDOW_WIDTH // 2 - boss_bar_w // 2, 26)
@@ -238,6 +242,13 @@ class Game:
         self.noliictu_intro_seen = False
         self.pending_noliictu_intro = False
         self.defeated_bosses = set()
+        self.time_portal_rect = None
+        self._portal_surf = pygame.Surface((TILE_SIZE, TILE_SIZE * 2), pygame.SRCALPHA)
+        pygame.draw.rect(self._portal_surf, (255, 225, 130, 55), (0, 0, TILE_SIZE, TILE_SIZE * 2))
+        pygame.draw.rect(self._portal_surf, (255, 235, 160, 220), (0, 0, TILE_SIZE, TILE_SIZE * 2), 2)
+        self.portal_label_font = pygame.font.Font(resource_path('Assets', 'Fonts', 'm5x7.ttf'), 20)
+        self.portal_label_surf = self.portal_label_font.render("Go back in time", True, (255, 235, 160))
+        self.portal_hint_surf = self.portal_label_font.render("[E]", True, (255, 255, 255))
         self.notice_text = ""
         self.notice_until = 0
         self.notice_font = pygame.font.Font(resource_path('Assets', 'Fonts', 'm5x7.ttf'), 24)
@@ -274,6 +285,7 @@ class Game:
         self.collision_sprites.empty()
         self.spike_sprites.empty()
         self.hazard_enemies.empty()
+        self.time_portal_rect = None
         if hasattr(self, 'noliictu'):
             del self.noliictu
         if hasattr(self, 'cervus'):
@@ -402,19 +414,44 @@ class Game:
                     if not self.noliictu_intro_seen:
                         self.pending_noliictu_intro = True
 
-        # Spawn Cervus in arena if not already defeated
-        if cervus_marker and 'Cervus' not in self.defeated_bosses:
+        # Spawn Cervus in arena if not already defeated; otherwise place the 32x64 "Go back in time" template
+        if cervus_marker:
             arena_floor_y = self.map_h - TILE_SIZE
-            self.cervus = Cervus(
-                (cervus_marker.x + 160, arena_floor_y),
-                self.all_sprites,
-                self.player,
-                self.collision_sprites,
-                arena_center_x=cervus_marker.x,
-                floor_y=arena_floor_y,
-            )
-            self.cervus_p1_hp_bar.reset()
-            self.cervus_hp_bar.reset()
+            if 'Cervus' not in self.defeated_bosses:
+                self.cervus = Cervus(
+                    (cervus_marker.x + 160, arena_floor_y),
+                    self.all_sprites,
+                    self.player,
+                    self.collision_sprites,
+                    arena_center_x=cervus_marker.x,
+                    floor_y=arena_floor_y,
+                )
+                self.cervus_p1_hp_bar.reset()
+                self.cervus_hp_bar.reset()
+            else:
+                self.spawn_time_portal(cervus_marker.x, arena_floor_y)
+
+    def spawn_time_portal(self, center_x, floor_y):
+        """Spawn a 32x64 interactive template (same size as checkpoint) after beating Cervus."""
+        self.time_portal_rect = pygame.Rect(0, 0, TILE_SIZE, TILE_SIZE * 2)
+        self.time_portal_rect.midbottom = (int(center_x), int(floor_y))
+
+    def draw_time_portal(self):
+        if not self.time_portal_rect:
+            return
+        offset = self.all_sprites.offset
+        screen_rect = self.time_portal_rect.move(int(offset.x), int(offset.y))
+
+        # 32x64 template (same size as checkpoint)
+        self.screen.blit(self._portal_surf, screen_rect.topleft)
+
+        # Label above template: "Go back in time"
+        label_rect = self.portal_label_surf.get_rect(midbottom=(screen_rect.centerx, screen_rect.top - 6))
+        self.screen.blit(self.portal_label_surf, label_rect)
+
+        if self.time_portal_rect.colliderect(self.player.player_hitbox):
+            hint_rect = self.portal_hint_surf.get_rect(midbottom=(screen_rect.centerx, label_rect.top - 2))
+            self.screen.blit(self.portal_hint_surf, hint_rect)
 
 
     #method utk nampilin gambar2 buat parallaxny---------------------
@@ -535,6 +572,7 @@ class Game:
         print(f"✔  Slot {slot} loaded — Stage {self.level} (HP {self.player.get_hp()}/{self.player.max_hp})")
 
         self.game_active = True
+        self.controls_overlay.show_temporarily()
         self.menu_manager.play_level_music(self.level)
 
     def update_background_assets(self):
@@ -571,9 +609,15 @@ class Game:
                 if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
                     if self.game_active:
                         self.menu_manager.pause_menu()
-                #klo mencet e pas collide sma rect checkpoint, respawnny jdi disitu
+                #klo mencet e pas collide sma rect checkpoint / time portal
                 if event.type == pygame.KEYDOWN and event.key == pygame.K_e:
                     if self.game_active and not self.paused and not self.transition.active:
+                        if self.time_portal_rect and self.time_portal_rect.colliderect(self.player.player_hitbox):
+                            show_thank_you_screen(self)
+                            self.game_active = False
+                            self.paused = False
+                            self.menu_manager.play_lobby_music()
+                            continue
                         for checkpoint in self.checkpoints:
                             if checkpoint.colliderect(self.player.player_hitbox):
                                 self.respawn_data = {
@@ -632,13 +676,14 @@ class Game:
                             0, 24 * TILE_SIZE, 16, 2 * TILE_SIZE
                         )
 
-                # Record permanent defeat & show ending screens after defeating Cervus
+                # Record permanent defeat, show ONLY 'THE END' screen, then spawn "Go back in time" template in empty arena
                 if self.level == '3-5' and hasattr(self, 'cervus') and self.cervus.defeated:
                     if 'Cervus' not in self.defeated_bosses:
                         self.defeated_bosses.add('Cervus')
-                        show_ending_screen(self)
-                        # Return player to Cervus's empty arena with clean state
+                        show_end_screen(self)
+                        # Return player to Cervus's empty arena with the 32x64 "Go back in time" template
                         self.reset_player_state(restore_stats=False)
+                        self.spawn_time_portal(self.cervus.arena_center_x, self.cervus.floor_y)
 
                 #utk pindah antar levelny
                 if not self.player.dead:
@@ -652,8 +697,10 @@ class Game:
             self.screen.blit(self.map_scaled, (0, 0))
             self.draw_parallax_layers(self.player.rect.center)
             self.all_sprites.draw(self.player.rect.center + self.shake_offset, self.map_w, self.camera_map_h)
+            self.draw_time_portal()
             self.draw_branches_layer(self.player.rect.center)
             self.ui.draw(self.player)
+            self.controls_overlay.draw_fading(self.screen)
 
             if hasattr(self, 'cervus') and not self.cervus.defeated:
                 if self.cervus.phase == 1:

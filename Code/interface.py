@@ -120,3 +120,75 @@ class BossHealthBar:
 
         pygame.draw.rect(surface, (255, 255, 255), bg_rect, 1)
         surface.blit(self.text_surface, self.text_rect)
+
+
+class ControlsOverlay:
+    """Pre-rendered controls panel that fades out on game start/load and stays visible in Settings."""
+
+    CONTROLS = [
+        ("A / D", "Move"),
+        ("SPACE", "Jump"),
+        ("LSHIFT", "Dash"),
+        ("LMB", "Attack"),
+        ("RMB", "Throw Knife"),
+        ("Q", "Heal"),
+        ("E", "Checkpoint"),
+        ("ESC", "Pause"),
+    ]
+
+    def __init__(self, screen_w, screen_h):
+        self.title_font = pygame.font.Font(resource_path('Assets', 'Fonts', 'm5x7.ttf'), 20)
+        self.row_font = pygame.font.Font(resource_path('Assets', 'Fonts', 'm5x7.ttf'), 16)
+
+        panel_w = 154
+        row_h = 15
+        padding = 8
+        header_h = 20
+        panel_h = padding * 2 + header_h + len(self.CONTROLS) * row_h
+
+        self.panel = pygame.Surface((panel_w, panel_h), pygame.SRCALPHA)
+        pygame.draw.rect(self.panel, (12, 12, 16, 200), (0, 0, panel_w, panel_h), border_radius=4)
+        pygame.draw.rect(self.panel, (220, 200, 140, 220), (0, 0, panel_w, panel_h), 1, border_radius=4)
+
+        title = self.title_font.render("CONTROLS", True, (255, 230, 140))
+        self.panel.blit(title, title.get_rect(midtop=(panel_w // 2, padding - 2)))
+
+        y = padding + header_h
+        for key_txt, action_txt in self.CONTROLS:
+            key_surf = self.row_font.render(key_txt, True, (255, 225, 130))
+            act_surf = self.row_font.render(action_txt, True, (235, 235, 235))
+            self.panel.blit(key_surf, (padding, y))
+            self.panel.blit(act_surf, (panel_w - padding - act_surf.get_width(), y))
+            y += row_h
+
+        self.rect = self.panel.get_rect(bottomright=(screen_w - 10, screen_h - 10))
+        self.active = False
+        self.start_time = 0
+        self.hold_ms = 1200
+        self.fade_ms = 1000
+
+    def show_temporarily(self, hold_ms=1200, fade_ms=1000):
+        self.active = True
+        self.start_time = pygame.time.get_ticks()
+        self.hold_ms = hold_ms
+        self.fade_ms = fade_ms
+
+    def draw_static(self, surface):
+        self.panel.set_alpha(255)
+        surface.blit(self.panel, self.rect)
+
+    def draw_fading(self, surface):
+        if not self.active:
+            return
+        elapsed = pygame.time.get_ticks() - self.start_time
+        total = self.hold_ms + self.fade_ms
+        if elapsed >= total:
+            self.active = False
+            return
+        if elapsed <= self.hold_ms:
+            alpha = 255
+        else:
+            fade_progress = (elapsed - self.hold_ms) / max(1, self.fade_ms)
+            alpha = int(255 * (1.0 - fade_progress))
+        self.panel.set_alpha(max(0, min(255, alpha)))
+        surface.blit(self.panel, self.rect)

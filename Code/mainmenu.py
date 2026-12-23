@@ -230,6 +230,7 @@ class MainMenuManager:
                         self.game.reset_game()
                         self.game.update_background_assets()
                         self.game.game_active = True
+                        self.game.controls_overlay.show_temporarily()
                         self.play_level_music(self.game.level)
                     elif action == "load":
                         self.load_menu()   
@@ -323,6 +324,7 @@ class MainMenuManager:
             self.draw_button(self.volume_up_button, mouse_pos)
             self.draw_button(self.volume_down_button, mouse_pos)
             self.draw_button(self.back_button, mouse_pos)
+            self.game.controls_overlay.draw_static(self.screen)
 
             pygame.display.update()
             self.game.clock.tick(FRAMERATE)
