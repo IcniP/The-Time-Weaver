@@ -106,6 +106,7 @@ class Game:
         self.all_sprites = AllSprites()
         self.collision_sprites = pygame.sprite.Group()
         self.spike_sprites = pygame.sprite.Group()
+        self.hazard_enemies = pygame.sprite.Group()
 
         #level thingy----------------------------------------
         self.level_map = {
@@ -129,19 +130,8 @@ class Game:
         }
 
         #background n parallax layers----------------------------------------
-        folder_name = self.bg_folder_map.get(self.level.split('-')[0], 'outdoor')
-        self.map = pygame.image.load(f'Assets/Bg/{folder_name}/0.png').convert_alpha()
-        self.map_scaled = pygame.transform.scale(self.map, (WINDOW_WIDTH, WINDOW_HEIGHT))
-
-        self.parallax_layers = [
-            (pygame.image.load(f'Assets/Bg/{folder_name}/1.png').convert_alpha(), 0.2),
-            (pygame.image.load(f'Assets/Bg/{folder_name}/2.png').convert_alpha(), 0.3),
-            (pygame.image.load(f'Assets/Bg/{folder_name}/3.png').convert_alpha(), 0.4),
-            (pygame.image.load(f'Assets/Bg/{folder_name}/4.png').convert_alpha(), 0.5),
-        ]
-
-        self.branches_above = pygame.image.load(f'Assets/Bg/{folder_name}/5.png').convert_alpha()
         self.branches_above_speed = 0.6
+        self.update_background_assets()
 
         #create playa n camera----------------------------------------
         camera_group = self.all_sprites
@@ -154,7 +144,6 @@ class Game:
         self.shake_intensity = 2
         self.shake_offset = pygame.Vector2(0, 0)
 
-        self.fix_tmx_tileset('data/maps', 'Assets/Tilesets')
         self.game_active = False
         self.paused = False
         #transition thingy----------------------------------------
@@ -224,6 +213,7 @@ class Game:
         self.all_sprites.empty()
         self.collision_sprites.empty()
         self.spike_sprites.empty()
+        self.hazard_enemies.empty()
         if hasattr(self, 'noliictu'):
             del self.noliictu
         if hasattr(self, 'cervus'):
@@ -317,6 +307,7 @@ class Game:
             if marker.name in ['sword', 'axe']:
                 skelly_slash = Humanoid(marker.name.capitalize(), (marker.x, marker.y), self.all_sprites, self.collision_sprites)
                 skelly_slash.player_ref = self.player
+                self.hazard_enemies.add(skelly_slash)
                 for zone in self.patrol_zones:
                     if zone.collidepoint(marker.x, marker.y):
                         skelly_slash.patrol_bounds(zone)
@@ -324,8 +315,10 @@ class Game:
             elif marker.name == 'spear':
                 skelly_thrust = Humanoid('Spear', (marker.x, marker.y), self.all_sprites, self.collision_sprites)
                 skelly_thrust.player_ref = self.player
+                self.hazard_enemies.add(skelly_thrust)
             elif marker.name == 'bookie':
                 bookie = Monstrosity((marker.x, marker.y), self.all_sprites, self.collision_sprites, self.player)
+                self.hazard_enemies.add(bookie)
             elif marker.name == 'wraith':
                 self.range_rect = None
                 for r in self.range_rects:
@@ -335,12 +328,14 @@ class Game:
                 wraith = Fly((marker.x, marker.y), self.all_sprites, self.collision_sprites, self.player, self.range_rect)
             elif marker.name == 'Noliictu':
                 self.noliictu = Noliictu((marker.x, marker.y), self.all_sprites, self.player)
+                self.noliictu_hp_bar.reset()
                 if not self.noliictu_intro_seen:
                     self.pending_noliictu_intro = True
 
         # Spawn Cervus after player to ensure it's placed behind
         if cervus_marker:
             self.cervus = Cervus((self.player.rect.centerx - 80, self.player.rect.top - 96), self.all_sprites, self.player, self.collision_sprites)
+            self.cervus_hp_bar.reset()
             self.all_sprites.add(self.cervus)
             if hasattr(self.cervus.current_phase, 'main_body'):
                 self.all_sprites.add(self.cervus.current_phase.main_body)
@@ -463,17 +458,17 @@ class Game:
     def update_background_assets(self):
         folder_name = self.bg_folder_map.get(self.level.split('-')[0], 'outdoor')
 
-        self.map = pygame.image.load(f'Assets/Bg/{folder_name}/0.png').convert_alpha()
+        self.map = load_image_cached(f'Assets/Bg/{folder_name}/0.png')
         self.map_scaled = pygame.transform.scale(self.map, (WINDOW_WIDTH, WINDOW_HEIGHT))
 
         self.parallax_layers = [
-            (pygame.image.load(f'Assets/Bg/{folder_name}/1.png').convert_alpha(), 0.2),
-            (pygame.image.load(f'Assets/Bg/{folder_name}/2.png').convert_alpha(), 0.3),
-            (pygame.image.load(f'Assets/Bg/{folder_name}/3.png').convert_alpha(), 0.4),
-            (pygame.image.load(f'Assets/Bg/{folder_name}/4.png').convert_alpha(), 0.5),
+            (load_image_cached(f'Assets/Bg/{folder_name}/1.png'), 0.2),
+            (load_image_cached(f'Assets/Bg/{folder_name}/2.png'), 0.3),
+            (load_image_cached(f'Assets/Bg/{folder_name}/3.png'), 0.4),
+            (load_image_cached(f'Assets/Bg/{folder_name}/4.png'), 0.5),
         ]
 
-        self.branches_above = pygame.image.load(f'Assets/Bg/{folder_name}/5.png').convert_alpha()
+        self.branches_above = load_image_cached(f'Assets/Bg/{folder_name}/5.png')
 
     #method run utama gameny-----------------------------------------
     def run(self):
@@ -529,18 +524,15 @@ class Game:
                     self.shake_offset = pygame.Vector2(0, 0)
 
                 for spike in self.spike_sprites:
-                    #ngecek collision player sama rect2 spikes
-                    if spike.rect.colliderect(self.player.player_hitbox):
+                    # ngecek collision player sama rect2 spikes
+                    if not self.player.dead and spike.rect.colliderect(self.player.player_hitbox):
                         self.player.die()
-                        break
 
-                    #ngecek collision spike sama rect2 Humanoid(skellies) n Mosntrosity(Bookie)
-                    for sprite in self.all_sprites:
-                        if isinstance(sprite, (Humanoid, Monstrosity)):
-                            hitbox = getattr(sprite, 'entity_hitbox', getattr(sprite, 'hitbox', sprite.rect))
-                            if spike.rect.colliderect(hitbox):
-                                if hasattr(sprite, 'die'):
-                                    sprite.die(instant=True)
+                    # ngecek collision spike sama Humanoid(skellies) & Monstrosity(Bookie)
+                    for enemy in list(self.hazard_enemies):
+                        hitbox = getattr(enemy, 'entity_hitbox', getattr(enemy, 'hitbox', enemy.rect))
+                        if spike.rect.colliderect(hitbox):
+                            enemy.die(instant=True)
 
                 if self.player.player_hitbox.top > self.map_h:
                     self.player.die()

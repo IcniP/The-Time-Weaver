@@ -27,8 +27,8 @@ class UserInterface:
 
     #nampilin hp bar
     def draw_bar(self, frames, current, max_value, position, bg = None):
-        ratio = max(0, min(current/max_value, 1))
-        index = int(ratio * (len(frames)-1))
+        ratio = max(0, min(current / max_value, 1)) if max_value > 0 else 0
+        index = int(ratio * (len(frames) - 1))
         frame = frames[index]
 
         if bg:
@@ -72,32 +72,46 @@ class BossHealthBar:
         self.health_change_speed = 5
         self.pos = pos  # (x, y)
         self.name = name
+        self.font = pygame.font.Font('Assets/Fonts/m5x7.ttf', 20)
+        self.text_surface = self.font.render(self.name, True, (255, 255, 255))
+        self.text_rect = self.text_surface.get_rect(
+            midbottom=(self.pos[0] + self.health_bar_length // 2, self.pos[1] - 5)
+        )
+
+    def reset(self):
+        self.current_health = self.max_health
+        self.target_health = self.max_health
 
     def update(self, current_hp):
         self.target_health = max(0, min(current_hp, self.max_health))
 
     def draw(self, surface):
-        transition_width = 0
-        transition_color = (255, 0, 0)
-
         if self.current_health < self.target_health:
-            self.current_health += self.health_change_speed
-            transition_width = int((self.target_health - self.current_health) / self.health_ratio)
-            transition_color = (0, 255, 0)
+            self.current_health = min(self.current_health + self.health_change_speed, self.target_health)
         elif self.current_health > self.target_health:
-            self.current_health -= self.health_change_speed
-            transition_width = int((self.target_health - self.current_health) / self.health_ratio)
-            transition_color = (255, 255, 0)
+            self.current_health = max(self.current_health - self.health_change_speed, self.target_health)
 
-        bar_width = int(self.current_health / self.health_ratio)
-        bar_rect = pygame.Rect(self.pos[0], self.pos[1], bar_width, 12)
-        transition_rect = pygame.Rect(bar_rect.right, self.pos[1], transition_width, 12)
+        bg_rect = pygame.Rect(self.pos[0], self.pos[1], self.health_bar_length, 12)
+        pygame.draw.rect(surface, (30, 30, 30), bg_rect)
 
-        pygame.draw.rect(surface, (255, 0, 0), bar_rect)
-        pygame.draw.rect(surface, transition_color, transition_rect)
-        pygame.draw.rect(surface, (255, 255, 255), (self.pos[0], self.pos[1], self.health_bar_length, 12), 3)
+        current_width = int(self.current_health / self.health_ratio)
+        target_width = int(self.target_health / self.health_ratio)
 
-        font = pygame.font.Font('Assets/Fonts/m5x7.ttf', 20)
-        text_surface = font.render(self.name, True, (255, 255, 255))
-        text_rect = text_surface.get_rect(midbottom=(self.pos[0] + self.health_bar_length // 2, self.pos[1] - 5))
-        surface.blit(text_surface, text_rect)
+        if self.current_health > self.target_health:
+            # Taking damage: red actual HP + yellow trailing drain bar
+            bar_rect = pygame.Rect(self.pos[0], self.pos[1], target_width, 12)
+            drain_rect = pygame.Rect(self.pos[0] + target_width, self.pos[1], current_width - target_width, 12)
+            pygame.draw.rect(surface, (200, 30, 30), bar_rect)
+            pygame.draw.rect(surface, (255, 220, 40), drain_rect)
+        elif self.current_health < self.target_health:
+            # Healing: red current HP + green incoming heal bar
+            bar_rect = pygame.Rect(self.pos[0], self.pos[1], current_width, 12)
+            heal_rect = pygame.Rect(self.pos[0] + current_width, self.pos[1], target_width - current_width, 12)
+            pygame.draw.rect(surface, (200, 30, 30), bar_rect)
+            pygame.draw.rect(surface, (40, 220, 80), heal_rect)
+        else:
+            bar_rect = pygame.Rect(self.pos[0], self.pos[1], current_width, 12)
+            pygame.draw.rect(surface, (200, 30, 30), bar_rect)
+
+        pygame.draw.rect(surface, (255, 255, 255), bg_rect, 2)
+        surface.blit(self.text_surface, self.text_rect)

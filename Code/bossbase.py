@@ -21,6 +21,7 @@ class BossBase(Entity):
         self.is_damaged = False
 
         self.facing_right = True
+        self._last_visual_key = None
 
     def import_assets(self, animation_paths):
         for key, relative_path in animation_paths.items():
@@ -42,15 +43,16 @@ class BossBase(Entity):
         if self.frame_index >= len(frames):
             self.frame_index = 0
 
-        original_image = frames[int(self.frame_index)]
-
-        # Flip kalau perlu
-        if self.facing_right:
-            self.image = original_image
-        else:
-            self.image = pygame.transform.flip(original_image, True, False)
-
-        self.mask = pygame.mask.from_surface(self.image)
+        idx = int(self.frame_index)
+        visual_key = (self.status, idx, self.facing_right)
+        if visual_key != self._last_visual_key:
+            self._last_visual_key = visual_key
+            original_image = frames[idx]
+            if self.facing_right:
+                self.image = original_image
+            else:
+                self.image = pygame.transform.flip(original_image, True, False)
+            self.mask = pygame.mask.from_surface(self.image)
 
     def play_animation(self, animation_name):
         if animation_name in self.animations:

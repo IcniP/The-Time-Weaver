@@ -14,6 +14,8 @@ class Player(Entity):
         self.state = 'idle'
 
         self.image = self.animations[self.get_animation_key()][self.frame_index]
+        self.mask = pygame.mask.from_surface(self.image)
+        self._last_visual_key = None
         self.rect = self.image.get_rect(midbottom=pos)
         self.collision_sprites = collision_sprites
         self.groupss = groups
@@ -383,12 +385,16 @@ class Player(Entity):
                 self.attack_locked = False
                 return
 
-            self.image = self.throw_body[int(self.throw_frame_index)]
-            self.hand_image = self.throw_hand[int(self.throw_frame_index)]
-
-            if not self.facing_right:
-                self.image = pygame.transform.flip(self.image, True, False)
-                self.hand_image = pygame.transform.flip(self.hand_image, True, False)
+            idx = int(self.throw_frame_index)
+            visual_key = ('throw', idx, self.facing_right)
+            if visual_key != self._last_visual_key:
+                self._last_visual_key = visual_key
+                self.image = self.throw_body[idx]
+                self.hand_image = self.throw_hand[idx]
+                if not self.facing_right:
+                    self.image = pygame.transform.flip(self.image, True, False)
+                    self.hand_image = pygame.transform.flip(self.hand_image, True, False)
+                self.mask = pygame.mask.from_surface(self.image)
             return  # skip rest while throwing
 
 
@@ -419,9 +425,16 @@ class Player(Entity):
                 self.attack_locked = False
                 self.state = 'idle'
         
-        self.image = frames[int(self.frame_index)]
-        if not self.facing_right:
-            self.image = pygame.transform.flip(self.image, True, False)
+        idx = int(self.frame_index)
+        anim_key = self.get_animation_key()
+        visual_key = (anim_key, idx, self.facing_right)
+        if visual_key != self._last_visual_key:
+            self._last_visual_key = visual_key
+            frames = self.animations[anim_key]
+            self.image = frames[idx]
+            if not self.facing_right:
+                self.image = pygame.transform.flip(self.image, True, False)
+            self.mask = pygame.mask.from_surface(self.image)
 
 #-----------------------------------------------Update-----------------------------------------------
     def update(self, dt):
@@ -451,7 +464,7 @@ class Player(Entity):
 class PlayerKnife(pygame.sprite.Sprite):
     def __init__(self, pos, target_pos, groups, enemies):
         super().__init__(groups)
-        self.image_original = pygame.image.load(join('Assets', 'Player', 'Throw', 'knife', '0.png')).convert_alpha()
+        self.image_original = load_image_cached(join('Assets', 'Player', 'Throw', 'knife', '0.png'))
 
         self.start_pos = pygame.Vector2(pos)
         direction_vector = pygame.Vector2(target_pos) - self.start_pos

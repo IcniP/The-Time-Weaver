@@ -122,7 +122,7 @@ class StompDust(pygame.sprite.Sprite):
 
     def import_frames(self):
         path = join('Assets', 'Enemy', 'Bookie', 'dust')
-        return [pygame.image.load(join(path, f'{i}.png')).convert_alpha() for i in range(3)]
+        return load_animation_frames(path)
 
     def update(self, dt):
         now = pygame.time.get_ticks()

@@ -9,7 +9,7 @@ class Knive(pygame.sprite.Sprite):
         super().__init__(groups)
 
         num = random.randint(0, 3)
-        original_image = pygame.image.load(join('Assets', 'Enemy', 'noliictu', 'Knive', f'{num}.png')).convert_alpha()
+        original_image = load_image_cached(join('Assets', 'Enemy', 'noliictu', 'Knive', f'{num}.png'))
 
         self.start_pos = pygame.math.Vector2(pos)
         self.player = player
@@ -49,7 +49,7 @@ class RainKnive(pygame.sprite.Sprite):
         super().__init__(groups)
 
         num = random.randint(0, 3)
-        original_image = pygame.image.load(join('Assets', 'Enemy', 'noliictu', 'Knive', f'{num}.png')).convert_alpha()
+        original_image = load_image_cached(join('Assets', 'Enemy', 'noliictu', 'Knive', f'{num}.png'))
         self.image = original_image
         self.image = pygame.transform.rotate(original_image, -90)
         self.rect = self.image.get_rect(midtop=(random.randint(0, 1900), -50))
@@ -75,7 +75,7 @@ class ArcSwordFollow(pygame.sprite.Sprite):
         super().__init__(groups)
 
         num = random.randint(0, 3)
-        self.image_original = pygame.image.load(join('Assets', 'Enemy', 'noliictu', 'projectile', f'{num}.png')).convert_alpha()
+        self.image_original = load_image_cached(join('Assets', 'Enemy', 'noliictu', 'projectile', f'{num}.png'))
         self.image = self.image_original.copy()
         self.rect = self.image.get_rect(center=pos)
         self.player = player
@@ -112,6 +112,27 @@ class ArcSwordFollow(pygame.sprite.Sprite):
                 self.kill()
 
 class Noliictu(BossBase):
+    _TELEPORT_CACHE = None
+
+    @classmethod
+    def _get_teleport_markers(cls):
+        if cls._TELEPORT_CACHE is None:
+            ult_pos = None
+            digit_markers = {}
+            tree = ET.parse(join('data', 'maps', 'noliictu.tmx'))
+            root = tree.getroot()
+            for group in root.findall('objectgroup'):
+                if group.attrib.get('name') == 'entities':
+                    for obj in group.findall('object'):
+                        name = obj.attrib.get('name', '')
+                        pos = (float(obj.attrib['x']), float(obj.attrib['y']))
+                        if name == 'Ult':
+                            ult_pos = pos
+                        elif name.isdigit():
+                            digit_markers[name] = pos
+            cls._TELEPORT_CACHE = (ult_pos, digit_markers)
+        return cls._TELEPORT_CACHE
+
     def __init__(self, pos, groups, player):
         animation_paths = {
             'Idle': ['noliictu', 'Idle'],
@@ -215,13 +236,10 @@ class Noliictu(BossBase):
         self.is_uliting = True
         self.ult_timer = 0
         self.play_animation('UltIn')
-        map = load_pygame(join('data', 'maps', 'noliictu.tmx'))
-        for marker in map.get_layer_by_name('entities'):
-            if marker.name == 'Ult':
-                teleport_pos = (marker.x, marker.y)
-                self.rect.center = teleport_pos
-                self.hitbox.center = self.rect.center
-                break
+        ult_pos, _ = self._get_teleport_markers()
+        if ult_pos is not None:
+            self.rect.center = ult_pos
+            self.hitbox.center = self.rect.center
             
     def attack(self, dt):
         if not self.attacking:
@@ -305,12 +323,9 @@ class Noliictu(BossBase):
         if self.after_ult_teleport:
             frames = self.animations[self.status]
             if self.status == 'TeleportOut' and self.frame_index >= len(frames) - 1:
-                map = load_pygame(join('data', 'maps', 'noliictu.tmx'))
-                possible_markers = [marker for marker in map.get_layer_by_name('entities') if marker.name.isdigit()]
-                if possible_markers:
-                    teleport_marker = random.choice(possible_markers)
-                    teleport_pos = (teleport_marker.x, teleport_marker.y)
-                    self.rect.center = teleport_pos
+                _, digit_markers = self._get_teleport_markers()
+                if digit_markers:
+                    self.rect.center = random.choice(list(digit_markers.values()))
                     self.hitbox.center = self.rect.center
                 self.play_animation('TeleportIn')
             elif self.status == 'TeleportIn' and self.frame_index >= len(frames) - 1:
@@ -330,12 +345,11 @@ class Noliictu(BossBase):
         if self.teleporting:
             frames = self.animations[self.status]
             if self.status == 'TeleportOut' and self.frame_index >= len(frames) - 1:
-                map = load_pygame(join('data', 'maps', 'noliictu.tmx'))
-                for marker in map.get_layer_by_name('entities'):
-                    if marker.name == f'{num}':
-                        teleport_pos = (marker.x, marker.y)
-                        self.rect.center = teleport_pos
-                        break
+                _, digit_markers = self._get_teleport_markers()
+                teleport_pos = digit_markers.get(f'{num}')
+                if teleport_pos is not None:
+                    self.rect.center = teleport_pos
+                    self.hitbox.center = self.rect.center
                 self.play_animation('TeleportIn')
             elif self.status == 'TeleportIn' and self.frame_index >= len(frames) - 1:
                 self.teleporting = False

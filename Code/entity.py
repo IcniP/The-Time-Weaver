@@ -56,7 +56,7 @@ class KnifeDrop(pygame.sprite.Sprite):
         self.player = player
 
         base_path = join('Assets', 'ui', 'knife_in_world')
-        self.frames = [pygame.image.load(join(base_path, f'{i}.png')).convert_alpha() for i in range(4)]  # adjust count
+        self.frames = load_animation_frames(base_path)
         self.frame_index = 0
         self.animation_speed = 6
         self.image = self.frames[self.frame_index]
@@ -81,7 +81,7 @@ class PotionDrop(pygame.sprite.Sprite):
         self.player = player
 
         base_path = join('Assets', 'ui', 'potion_in_world')
-        self.frames = [pygame.image.load(join(base_path, f'{i}.png')).convert_alpha() for i in range(3)]  # adjust count
+        self.frames = load_animation_frames(base_path)
         self.frame_index = 0
         self.animation_speed = 6
         self.image = self.frames[self.frame_index]

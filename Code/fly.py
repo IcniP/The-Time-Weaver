@@ -148,7 +148,7 @@ class FireBall(pygame.sprite.Sprite):
         self.collision_sprites = collision_sprites
 
         # Base image
-        base_image = pygame.image.load(join('Assets', 'Enemy', 'Wraith', 'projectile', '0.png')).convert_alpha()
+        base_image = load_image_cached(join('Assets', 'Enemy', 'Wraith', 'projectile', '0.png'))
         self.original_image = base_image
 
         # Direction setup
