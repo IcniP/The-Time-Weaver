@@ -1,0 +1,3 @@
+pygame-ce>=2.5.0
+PyTMX>=3.32
+numpy>=1.24.0

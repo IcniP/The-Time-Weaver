@@ -1,17 +1,27 @@
-from settings import *
+import pygame
+
+from effects import set_sfx_volume
 from save_system import SaveManager
+from settings import FRAMERATE, WINDOW_HEIGHT, WINDOW_WIDTH, load_image_cached, resource_path
 
 class MainMenuManager:
     def __init__(self, screen, game):
         self.screen = screen
         self.game = game  # reference ke Game instance
-        self.volume = 0.2
+        self.volume = 0.5
 
-        self.lvl4_music = pygame.mixer.Sound('Assets/ost/pollux.mp3')
-        self.lobby_music = pygame.mixer.Sound('Assets/ost/lobby.mp3')
-        self.level_music = pygame.mixer.Sound('Assets/ost/normlevel.mp3')
+        self.lvl4_music = pygame.mixer.Sound(resource_path('Assets', 'ost', 'pollux.mp3'))
+        self.lobby_music = pygame.mixer.Sound(resource_path('Assets', 'ost', 'lobby.mp3'))
+        self.level_music = pygame.mixer.Sound(resource_path('Assets', 'ost', 'normlevel.mp3'))
+        self.current_track = None
+        self.set_all_volume(self.volume)
 
-        self.lobbybg = pygame.image.load('Assets/lobby/1.png').convert_alpha()
+        raw_lobby = load_image_cached(resource_path('Assets', 'lobby', '1.png'))
+        scale_h = WINDOW_HEIGHT
+        scale_w = max(1, int(raw_lobby.get_width() * (scale_h / raw_lobby.get_height())))
+        self.lobbybg = pygame.transform.smoothscale(raw_lobby, (scale_w, scale_h))
+        self.lobbybg_rect = self.lobbybg.get_rect(center=(WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2))
+        self.button_font = pygame.font.Font(resource_path('Assets', 'Fonts', 'm5x7.ttf'), 40)
 
         self.start_button = self.create_button("Start", (WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2 + 30))
         self.load_button = self.create_button("Load", (WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2 + 60))
@@ -28,10 +38,14 @@ class MainMenuManager:
         self.back_button = self.create_button("Back", (WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2 + 60))
 
     def create_button(self, text, position):
-        font = pygame.font.Font('Assets/Fonts/m5x7.ttf', 40)
-        surface = font.render(text, True, 'White')
+        surface = self.button_font.render(text, True, 'White')
+        hover_surface = self.button_font.render(text, True, (255, 220, 120))
         rect = surface.get_rect(center=position)
-        return {"surface": surface, "rect": rect}
+        return {"surface": surface, "hover_surface": hover_surface, "rect": rect}
+
+    def draw_button(self, button, mouse_pos):
+        surf = button["hover_surface"] if button["rect"].collidepoint(mouse_pos) else button["surface"]
+        self.screen.blit(surf, button["rect"])
 
     def detect_mouse_collision(self, mouse_pos, buttons):
         for button_name, button in buttons.items():
@@ -39,24 +53,100 @@ class MainMenuManager:
                 return button_name
         return None
     
-    def load_menu(self):
+    def play_lobby_music(self):
+        if self.current_track == 'lobby':
+            return
+        self.level_music.stop()
+        self.lvl4_music.stop()
+        self.lobby_music.stop()
+        self.current_track = 'lobby'
+        self.lobby_music.play(loops=-1)
+
+    def play_level_music(self, level_key):
+        boss_alive = (level_key == '2-0') and ('Noliictu' not in getattr(self.game, 'defeated_bosses', set()))
+        target = 'boss' if boss_alive else 'level'
+        if self.current_track == target:
+            return
+        self.lobby_music.stop()
+        self.level_music.stop()
+        self.lvl4_music.stop()
+        self.current_track = target
+        if target == 'boss':
+            self.lvl4_music.play(loops=-1)
+        else:
+            self.level_music.play(loops=-1)
+
+    def save_menu(self):
         pygame.event.clear()
-        font = pygame.font.Font('Assets/Fonts/m5x7.ttf', 30)
-        back_btn = self.create_button("Back", (WINDOW_WIDTH // 2, WINDOW_HEIGHT - 80))
+        font = pygame.font.Font(resource_path('Assets', 'Fonts', 'm5x7.ttf'), 28)
+        back_btn = self.create_button("Back", (WINDOW_WIDTH // 2, WINDOW_HEIGHT - 55))
+        slots = [1, 2, 3]
+        existing = {slot: meta for slot, meta in SaveManager.list_saves()}
 
         while self.game.running:
-            # refresh
-            saves = SaveManager.list_saves()
             mouse_pos = pygame.mouse.get_pos()
 
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
                     self.game.running = False
+                if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+                    return
+                if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                    for idx, slot in enumerate(slots):
+                        rect = pygame.Rect(WINDOW_WIDTH // 2 - 170, 115 + idx * 46, 340, 40)
+                        if rect.collidepoint(mouse_pos):
+                            SaveManager.save_game(
+                                self.game.player,
+                                checkpoint=self.game.level,
+                                slot=slot,
+                                respawn_data=self.game.respawn_data,
+                                defeated_bosses=self.game.defeated_bosses,
+                            )
+                            self.flash_text(f"Saved to Slot {slot}!", 1.2)
+                            return
+                    if back_btn["rect"].collidepoint(mouse_pos):
+                        return
+
+            self.screen.fill("black")
+            header = font.render("Save to Slot", True, "white")
+            self.screen.blit(header, header.get_rect(center=(WINDOW_WIDTH // 2, 70)))
+
+            for idx, slot in enumerate(slots):
+                rect = pygame.Rect(WINDOW_WIDTH // 2 - 170, 115 + idx * 46, 340, 40)
+                meta = existing.get(slot)
+                if meta:
+                    txt = f"Slot {slot} - Stage {meta['checkpoint']} (HP {meta['hp']})"
+                else:
+                    txt = f"Slot {slot} - Empty"
+                hovered = rect.collidepoint(mouse_pos)
+                pygame.draw.rect(self.screen, (65, 60, 45) if hovered else (40, 40, 40), rect)
+                pygame.draw.rect(self.screen, (255, 220, 120) if hovered else (200, 200, 200), rect, 1)
+                surf = font.render(txt, True, (255, 220, 120) if hovered else "white")
+                self.screen.blit(surf, surf.get_rect(center=rect.center))
+
+            self.draw_button(back_btn, mouse_pos)
+            pygame.display.update()
+            self.game.clock.tick(FRAMERATE)
+
+    def load_menu(self):
+        pygame.event.clear()
+        font = pygame.font.Font(resource_path('Assets', 'Fonts', 'm5x7.ttf'), 28)
+        back_btn = self.create_button("Back", (WINDOW_WIDTH // 2, WINDOW_HEIGHT - 55))
+        saves = SaveManager.list_saves()
+
+        while self.game.running:
+            mouse_pos = pygame.mouse.get_pos()
+
+            for event in pygame.event.get():
+                if event.type == pygame.QUIT:
+                    self.game.running = False
+                if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+                    return
 
                 if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
                     # klik slot
-                    for idx, (slot, meta) in enumerate(saves):
-                        rect = pygame.Rect(WINDOW_WIDTH//2-140, 180+idx*42, 280, 40)
+                    for idx, (slot, meta) in enumerate(saves[:3]):
+                        rect = pygame.Rect(WINDOW_WIDTH // 2 - 170, 115 + idx * 46, 340, 40)
                         if rect.collidepoint(mouse_pos):
                             self.game.load_game_slot(slot)   # → restore & masuk game
                             return
@@ -67,28 +157,31 @@ class MainMenuManager:
 
             # ──── DRAW ──────────────────────────────────────────────────────
             self.screen.fill("black")
-            self.screen.blit(font.render("Select Save", True, "white"),
-                            (WINDOW_WIDTH//2-90, 120))
+            header = font.render("Select Save", True, "white")
+            self.screen.blit(header, header.get_rect(center=(WINDOW_WIDTH // 2, 70)))
 
-            for idx, (slot, meta) in enumerate(saves):
-                txt = f"Slot {slot} • LV {meta.get('level', '?')} • {meta['checkpoint']}"
-                surf = font.render(txt, True, "white")
-                rect = surf.get_rect(center=(WINDOW_WIDTH//2, 200+idx*42))
-                self.screen.blit(surf, rect)
+            for idx, (slot, meta) in enumerate(saves[:3]):
+                rect = pygame.Rect(WINDOW_WIDTH // 2 - 170, 115 + idx * 46, 340, 40)
+                txt = f"Slot {slot} - Stage {meta['checkpoint']} (HP {meta['hp']})"
+                hovered = rect.collidepoint(mouse_pos)
+                pygame.draw.rect(self.screen, (65, 60, 45) if hovered else (40, 40, 40), rect)
+                pygame.draw.rect(self.screen, (255, 220, 120) if hovered else (200, 200, 200), rect, 1)
+                surf = font.render(txt, True, (255, 220, 120) if hovered else "white")
+                self.screen.blit(surf, surf.get_rect(center=rect.center))
 
             # kalau belum ada save sama sekali
             if not saves:
                 note = font.render("No save file found", True, "gray")
-                self.screen.blit(note, note.get_rect(center=(WINDOW_WIDTH//2, 240)))
+                self.screen.blit(note, note.get_rect(center=(WINDOW_WIDTH // 2, 180)))
 
             # back button
-            self.screen.blit(back_btn["surface"], back_btn["rect"])
+            self.draw_button(back_btn, mouse_pos)
 
             pygame.display.update()
             self.game.clock.tick(FRAMERATE)
 
     def flash_text(self, text: str, seconds: float = 2):
-        font = pygame.font.Font('Assets/Fonts/m5x7.ttf', 40)
+        font = pygame.font.Font(resource_path('Assets', 'Fonts', 'm5x7.ttf'), 40)
         surf = font.render(text, True, 'white')
         rect = surf.get_rect(center=(WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2))
 
@@ -105,12 +198,11 @@ class MainMenuManager:
             self.game.clock.tick(FRAMERATE)
 
     def main_menu(self):
-        title_font = pygame.font.Font('Assets/Fonts/m5x7.ttf', 100)
+        title_font = pygame.font.Font(resource_path('Assets', 'Fonts', 'm5x7.ttf'), 100)
         title_surface = title_font.render('The Time Weaver', True, 'White')
 
         # Play lobby music kalau belum aktif
-        if not pygame.mixer.get_busy():
-            self.lobby_music.play(loops=-1)
+        self.play_lobby_music()
 
         while not self.game.game_active and self.game.running:
             mouse_pos = pygame.mouse.get_pos()
@@ -126,14 +218,20 @@ class MainMenuManager:
                         "exit": self.exit_button
                     })
                     if action == "start":
+                        self.game.set_checkpoint("1-0")
+                        self.game.respawn_marker = 'Player'
+                        self.game.respawn_data = {
+                            'map_key': '1-0',
+                            'marker_name': 'Player'
+                        }
+                        self.game.noliictu_intro_seen = False
+                        self.game.defeated_bosses = set()
+                        self.game.reset_player_state(restore_stats=True)
                         self.game.reset_game()
+                        self.game.update_background_assets()
                         self.game.game_active = True
-                        self.lobby_music.stop()
-
-                        if self.game.level == '2-0':
-                            self.lvl4_music.play(loops=-1)
-                        elif self.game.level != '2-0':
-                            self.level_music.play(loops=-1)
+                        self.game.controls_overlay.show_temporarily()
+                        self.play_level_music(self.game.level)
                     elif action == "load":
                         self.load_menu()   
                     elif action == "settings":
@@ -142,14 +240,15 @@ class MainMenuManager:
                         self.game.running = False
 
             self.screen.fill('black')
-            self.screen.blit(self.lobbybg, (0, 0))
+            self.screen.blit(self.lobbybg, self.lobbybg_rect)
             self.screen.blit(title_surface, (WINDOW_WIDTH // 2 - title_surface.get_width() // 2, WINDOW_HEIGHT // 3 - title_surface.get_height() // 2))
-            self.screen.blit(self.start_button["surface"], self.start_button["rect"])
-            self.screen.blit(self.load_button["surface"], self.load_button["rect"])
-            self.screen.blit(self.setting_button["surface"], self.setting_button["rect"])
-            self.screen.blit(self.exit_button["surface"], self.exit_button["rect"])
+            self.draw_button(self.start_button, mouse_pos)
+            self.draw_button(self.load_button, mouse_pos)
+            self.draw_button(self.setting_button, mouse_pos)
+            self.draw_button(self.exit_button, mouse_pos)
 
             pygame.display.update()
+            self.game.clock.tick(FRAMERATE)
 
     def pause_menu(self):
         self.game.paused = True
@@ -159,6 +258,8 @@ class MainMenuManager:
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
                     self.game.running = False
+                if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+                    self.game.paused = False
                 if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
                     action = self.detect_mouse_collision(mouse_pos, {
                         "resume": self.resume_button,
@@ -171,36 +272,39 @@ class MainMenuManager:
                     elif action == "return":
                         self.game.game_active = False
                         self.game.paused = False
-                        self.lvl4_music.stop()
-                        self.lobby_music.play(loops=-1)
+                        self.play_lobby_music()
                     elif action == "settings":
                         self.settings_menu()
                     elif action == "save":
-                        SaveManager.save_game(self.game.player,
-                                            checkpoint=self.game.level,
-                                            slot=1)
-                        self.flash_text("Game Saved!", 2)
+                        self.save_menu()
 
             self.screen.fill('black')
-            self.screen.blit(self.resume_button["surface"], self.resume_button["rect"])
-            self.screen.blit(self.return_button["surface"], self.return_button["rect"])
-            self.screen.blit(self.pause_setting_button["surface"], self.pause_setting_button["rect"])
-            self.screen.blit(self.save_button["surface"], self.save_button["rect"])
+            self.draw_button(self.resume_button, mouse_pos)
+            self.draw_button(self.return_button, mouse_pos)
+            self.draw_button(self.pause_setting_button, mouse_pos)
+            self.draw_button(self.save_button, mouse_pos)
 
             pygame.display.update()
             self.game.clock.tick(FRAMERATE)
 
     def set_all_volume(self, volume):
-        self.lvl4_music.set_volume(volume)
-        self.lobby_music.set_volume(volume*1.5)
+        clamped = max(0.0, min(1.0, float(volume)))
+        self.volume = clamped
+        self.lvl4_music.set_volume(clamped)
+        self.level_music.set_volume(clamped)
+        self.lobby_music.set_volume(clamped)
+        set_sfx_volume(clamped)
 
     def settings_menu(self):
+        label_font = pygame.font.Font(resource_path('Assets', 'Fonts', 'm5x7.ttf'), 32)
         while self.game.running:
             mouse_pos = pygame.mouse.get_pos()
 
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
                     self.game.running = False
+                if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+                    return
                 if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
                     action = self.detect_mouse_collision(mouse_pos, {
                         "volume_up": self.volume_up_button,
@@ -208,20 +312,22 @@ class MainMenuManager:
                         "back": self.back_button
                     })
                     if action == "volume_up":
-                        self.volume = min(1.0, self.volume + 0.1)
-                        self.set_all_volume(self.volume)
+                        self.set_all_volume(round(self.volume + 0.1, 2))
                     elif action == "volume_down":
-                        self.volume = max(0.0, self.volume - 0.1)
-                        self.set_all_volume(self.volume)
+                        self.set_all_volume(round(self.volume - 0.1, 2))
                     elif action == "back":
                         return
 
             self.screen.fill('black')
-            self.screen.blit(self.volume_up_button["surface"], self.volume_up_button["rect"])
-            self.screen.blit(self.volume_down_button["surface"], self.volume_down_button["rect"])
-            self.screen.blit(self.back_button["surface"], self.back_button["rect"])
+            vol_surf = label_font.render(f"Volume: {int(round(self.volume * 100))}%", True, 'White')
+            self.screen.blit(vol_surf, vol_surf.get_rect(center=(WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2 - 105)))
+            self.draw_button(self.volume_up_button, mouse_pos)
+            self.draw_button(self.volume_down_button, mouse_pos)
+            self.draw_button(self.back_button, mouse_pos)
+            self.game.controls_overlay.draw_static(self.screen)
 
             pygame.display.update()
+            self.game.clock.tick(FRAMERATE)
 
 class Transition:
     def __init__(self, duration):
@@ -230,6 +336,11 @@ class Transition:
         self.active = False
         self.alpha = 0
         self.next_state = None
+        self.fade_surf = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT))
+        self.fade_surf.fill((0, 0, 0))
+        self.font = pygame.font.Font(resource_path('Assets', 'Fonts', 'm5x7.ttf'), 80)
+        self.died_text = self.font.render("YOU DIED", True, 'Red')
+        self.died_rect = self.died_text.get_rect(center=(WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2))
     
     def start(self, mode='fade'):
         self.start_time = pygame.time.get_ticks()
@@ -255,13 +366,11 @@ class Transition:
             alpha = 255 - alpha
         alpha = max(0, min(alpha, 255))
 
-        fade_surf = pygame.Surface(surface.get_size())
-        fade_surf.fill((0, 0, 0))
-        fade_surf.set_alpha(alpha)
-        surface.blit(fade_surf, (0, 0))
+        if self.fade_surf.get_size() != surface.get_size():
+            self.fade_surf = pygame.Surface(surface.get_size())
+            self.fade_surf.fill((0, 0, 0))
+        self.fade_surf.set_alpha(alpha)
+        surface.blit(self.fade_surf, (0, 0))
 
         if self.next_state == 'respawn' or (hasattr(self, 'fade_reason') and self.fade_reason == 'respawn'):
-            font = pygame.font.Font('Assets/Fonts/m5x7.ttf', 80)
-            text = font.render("YOU DIED", True, 'Red')
-            rect = text.get_rect(center=(WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2))
-            surface.blit(text, rect)
+            surface.blit(self.died_text, self.died_rect)

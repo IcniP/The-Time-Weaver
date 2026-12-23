@@ -1,9 +1,10 @@
 import json
 import os
+from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 class SaveManager:
-    SAVE_DIR = "saves"
+    SAVE_DIR = str(Path(__file__).resolve().parent.parent / "saves")
     FILE_TEMPLATE = "slot{slot}.json"
 
     # ────────────────────── helpers ──────────────────────
@@ -18,16 +19,25 @@ class SaveManager:
 
     # ────────────────────── API ───────────────────────────
     @staticmethod
-    def save_game(player, checkpoint: str, slot: int = 1) -> None:
+    def save_game(player, checkpoint: str, slot: int = 1, respawn_data: Optional[Dict] = None, defeated_bosses=None) -> None:
         """Simpan state player ke file slot<n>.json."""
         SaveManager._ensure_dir()
+
+        hp = player.get_hp() if callable(getattr(player, "get_hp", None)) else getattr(player, "hp", 0)
+        stamina = player.get_stamina() if callable(getattr(player, "get_stamina", None)) else getattr(player, "stamina", 0)
 
         data: Dict = {
             "checkpoint": checkpoint,                      # id map / stage
             "position":  list(player.rect.topleft),       # where the player stands
-            "hp":        int(getattr(player, "hp", 0)),
-            "stamina":   int(getattr(player, "stamina", 0)),
+            "hp":        int(hp),
+            "stamina":   round(float(stamina), 2),
+            "knives":    int(getattr(player, "knives", 4)),
+            "potions":   int(getattr(player, "potions", 2)),
         }
+        if respawn_data is not None:
+            data["respawn_data"] = dict(respawn_data)
+        if defeated_bosses is not None:
+            data["defeated_bosses"] = sorted(defeated_bosses)
         lvl = getattr(player, "level", None)
         if lvl is not None:
             data["level"] = int(lvl)

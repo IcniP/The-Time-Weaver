@@ -157,10 +157,10 @@
   <object id="93" name="sword" x="1600" y="896">
    <point />
   </object>
-  <object id="95" name="wraith" x="576" y="992">
+  <object id="95" name="wraith" x="576" y="1056">
    <point />
   </object>
-  <object id="96" name="wraith" x="1376" y="800">
+  <object id="96" name="wraith" x="1376" y="864">
    <point />
   </object>
   <object id="97" name="wraith" x="1760" y="1120">

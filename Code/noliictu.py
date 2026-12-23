@@ -1,21 +1,27 @@
+import math
+import random
+import xml.etree.ElementTree as ET
 import pygame
-from settings import *
-from entity import *
-from player import *
+
 from bossbase import BossBase
+from effects import sword_rain, teleport
+from settings import load_image_cached, resource_path
 
 class Knive(pygame.sprite.Sprite):
     def __init__(self, pos, target_pos, groups, player):
         super().__init__(groups)
 
         num = random.randint(0, 3)
-        original_image = pygame.image.load(join('Assets', 'Enemy', 'noliictu', 'Knive', f'{num}.png')).convert_alpha()
+        original_image = load_image_cached(resource_path('Assets', 'Enemy', 'noliictu', 'Knive', f'{num}.png'))
 
         self.start_pos = pygame.math.Vector2(pos)
         self.player = player
 
         direction_vector = pygame.math.Vector2(target_pos) - self.start_pos
-        self.direction = direction_vector.normalize()
+        if direction_vector.length() > 0:
+            self.direction = direction_vector.normalize()
+        else:
+            self.direction = pygame.math.Vector2(1, 0)
 
         angle = math.degrees(math.atan2(self.direction.y, self.direction.x))
         self.image = pygame.transform.rotate(original_image, -angle)
@@ -23,7 +29,7 @@ class Knive(pygame.sprite.Sprite):
 
         self.mask = pygame.mask.from_surface(self.image)
 
-        self.speed = 520 #projectile speed
+        self.speed = 340 #projectile speed
         self.damage = 1  # Damage ke player
 
     def update(self, dt):
@@ -46,19 +52,18 @@ class RainKnive(pygame.sprite.Sprite):
         super().__init__(groups)
 
         num = random.randint(0, 3)
-        original_image = pygame.image.load(join('Assets', 'Enemy', 'noliictu', 'Knive', f'{num}.png')).convert_alpha()
+        original_image = load_image_cached(resource_path('Assets', 'Enemy', 'noliictu', 'Knive', f'{num}.png'))
         self.image = original_image
         self.image = pygame.transform.rotate(original_image, -90)
         self.rect = self.image.get_rect(midtop=(random.randint(0, 1900), -50))
         self.mask = pygame.mask.from_surface(self.image)
 
-        self.speed = 400  # kecepatan jatuh
+        self.speed = 260  # kecepatan jatuh
         self.player = player
         self.damage = 1
 
     def update(self, dt):
         self.rect.y += self.speed * dt
-        sword_rain.play()
 
         if self.rect.top > 2000:
             self.kill()
@@ -73,7 +78,7 @@ class ArcSwordFollow(pygame.sprite.Sprite):
         super().__init__(groups)
 
         num = random.randint(0, 3)
-        self.image_original = pygame.image.load(join('Assets', 'Enemy', 'noliictu', 'Knive', f'{num}.png')).convert_alpha()
+        self.image_original = load_image_cached(resource_path('Assets', 'Enemy', 'noliictu', 'projectile', f'{num}.png'))
         self.image = self.image_original.copy()
         self.rect = self.image.get_rect(center=pos)
         self.player = player
@@ -81,7 +86,7 @@ class ArcSwordFollow(pygame.sprite.Sprite):
 
         self.mask = pygame.mask.from_surface(self.image)
         self.follow_player = True
-        self.speed = 500
+        self.speed = 330
         self.damage = 1
         self.direction = pygame.Vector2(0, 0)
 
@@ -110,6 +115,27 @@ class ArcSwordFollow(pygame.sprite.Sprite):
                 self.kill()
 
 class Noliictu(BossBase):
+    _TELEPORT_CACHE = None
+
+    @classmethod
+    def _get_teleport_markers(cls):
+        if cls._TELEPORT_CACHE is None:
+            ult_pos = None
+            digit_markers = {}
+            tree = ET.parse(resource_path('data', 'maps', 'noliictu.tmx'))
+            root = tree.getroot()
+            for group in root.findall('objectgroup'):
+                if group.attrib.get('name') == 'entities':
+                    for obj in group.findall('object'):
+                        name = obj.attrib.get('name', '')
+                        pos = (float(obj.attrib['x']), float(obj.attrib['y']))
+                        if name == 'Ult':
+                            ult_pos = pos
+                        elif name.isdigit():
+                            digit_markers[name] = pos
+            cls._TELEPORT_CACHE = (ult_pos, digit_markers)
+        return cls._TELEPORT_CACHE
+
     def __init__(self, pos, groups, player):
         animation_paths = {
             'Idle': ['noliictu', 'Idle'],
@@ -125,6 +151,7 @@ class Noliictu(BossBase):
         self.hitwidth = 16
         self.hitheight = 32
         self.hitbox = pygame.Rect(0, 0, self.hitwidth, self.hitheight)
+        self.entity_hitbox = self.hitbox
         self.image = self.animations['Idle'][0]  
         self.rect = self.image.get_rect(center=pos)
         self.hitbox.center = self.rect.center
@@ -161,7 +188,7 @@ class Noliictu(BossBase):
         self.recovering_after_ult = False
         self.ult_knives_group = groups  
         self.ult_spawn_timer = 0
-        self.ult_spawn_interval = 0.1
+        self.ult_spawn_interval = 0.14
 
         self.after_ult_teleport = False
         #second attacko
@@ -173,7 +200,7 @@ class Noliictu(BossBase):
         self.arc_shoot_delay = 0.8  
         self.arc_sword_index_list = []
 
-    def move(self):
+    def move(self, dt=0):
         pass
 
     def spawn_arc_swords(self):
@@ -213,12 +240,10 @@ class Noliictu(BossBase):
         self.is_uliting = True
         self.ult_timer = 0
         self.play_animation('UltIn')
-        map = load_pygame(join('data', 'maps', 'noliictu.tmx'))
-        for marker in map.get_layer_by_name('entities'):
-            if marker.name == 'Ult':
-                teleport_pos = (marker.x, marker.y)
-                self.rect.center = teleport_pos
-                break
+        ult_pos, _ = self._get_teleport_markers()
+        if ult_pos is not None:
+            self.rect.center = ult_pos
+            self.hitbox.center = self.rect.center
             
     def attack(self, dt):
         if not self.attacking:
@@ -241,12 +266,10 @@ class Noliictu(BossBase):
             self.attack_cooldown_timer = 0
             self.play_animation('Idle')
 
-    def move():
-        pass
-
     def update(self, dt):
         super().update(dt)
         self.detection_rect.center = self.rect.center
+        self.hitbox.center = self.rect.center
         num = random.randint(1, 9)
 
         if self.dying:
@@ -286,34 +309,35 @@ class Noliictu(BossBase):
             elif self.status == 'Ult':
                 self.ult_timer += dt
                 self.ult_spawn_timer += dt
+                if sword_rain.get_num_channels() == 0:
+                    sword_rain.play()
 
                 if self.ult_spawn_timer >= self.ult_spawn_interval:
                     self.ult_spawn_timer = 0
                     RainKnive([self.ult_knives_group], self.player)
 
                 if self.ult_timer >= self.ult_duration:
+                    sword_rain.stop()
                     self.is_uliting = False
                     self.after_ult_teleport = True
+                    teleport.play()
                     self.play_animation('TeleportOut')
             return
 
         if self.after_ult_teleport:
             frames = self.animations[self.status]
             if self.status == 'TeleportOut' and self.frame_index >= len(frames) - 1:
-                map = load_pygame(join('data', 'maps', 'noliictu.tmx'))
-                possible_markers = [marker for marker in map.get_layer_by_name('entities') if marker.name.isdigit()]
-                if possible_markers:
-                    teleport_marker = random.choice(possible_markers)
-                    teleport_pos = (teleport_marker.x, teleport_marker.y)
-                    self.rect.center = teleport_pos
+                _, digit_markers = self._get_teleport_markers()
+                if digit_markers:
+                    self.rect.center = random.choice(list(digit_markers.values()))
+                    self.hitbox.center = self.rect.center
                 self.play_animation('TeleportIn')
             elif self.status == 'TeleportIn' and self.frame_index >= len(frames) - 1:
                 self.after_ult_teleport = False
                 self.recovering_after_ult = True
-                self.attack_cooldown_timer = self.attack_cooldown  # supaya bisa langsung menyerang setelah recover
+                self.attack_cooldown_timer = 0
                 self.attacking = False
                 self.play_animation('Idle')
-                self.attack(0)
             return
 
         if self.recovering_after_ult:
@@ -324,14 +348,12 @@ class Noliictu(BossBase):
 
         if self.teleporting:
             frames = self.animations[self.status]
-            teleport.play()
             if self.status == 'TeleportOut' and self.frame_index >= len(frames) - 1:
-                map = load_pygame(join('data', 'maps', 'noliictu.tmx'))
-                for marker in map.get_layer_by_name('entities'):
-                    if marker.name == f'{num}':
-                        teleport_pos = (marker.x, marker.y)
-                        self.rect.center = teleport_pos
-                        break
+                _, digit_markers = self._get_teleport_markers()
+                teleport_pos = digit_markers.get(f'{num}')
+                if teleport_pos is not None:
+                    self.rect.center = teleport_pos
+                    self.hitbox.center = self.rect.center
                 self.play_animation('TeleportIn')
             elif self.status == 'TeleportIn' and self.frame_index >= len(frames) - 1:
                 self.teleporting = False
@@ -347,6 +369,7 @@ class Noliictu(BossBase):
                 self.time_in_rect = 0
 
             if self.time_in_rect >= 2.5 and self.teleport_cooldown <= 0 and not self.is_uliting and not self.after_ult_teleport and not self.recovering_after_ult:
+                teleport.play()
                 self.play_animation('TeleportOut')
                 self.teleporting = True
                 self.attacking = False
@@ -365,10 +388,16 @@ class Noliictu(BossBase):
         self.hitbox.center = self.rect.center
 
     def take_damage(self, amount):
+        if self.dying:
+            return
         self.hp -= amount
-        if self.hp <= 0 and not self.dying:
+        if self.hp <= 0:
             self.hp = 0
             self.dying = True
+            sword_rain.stop()
+            for sword in self.arc_swords:
+                sword.kill()
+            self.arc_swords.clear()
             teleport.play()
             self.play_animation('TeleportOut')
 

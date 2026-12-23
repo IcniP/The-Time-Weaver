@@ -1,8 +1,11 @@
-from settings import *
-from entity import *
-from effects import *
+import math
+from os.path import join
+import pygame
+
+from effects import SlashEffect, heal, hurt, swing, throw
+from entity import Entity, resolve_tile_collisions
 from noliictu import Noliictu
-from bossbase import BossBase
+from settings import load_animation_frames, load_image_cached, resource_path
 
 class Player(Entity):
     def __init__(self, pos, groups, collision_sprites, camera_group):
@@ -14,9 +17,12 @@ class Player(Entity):
         self.state = 'idle'
 
         self.image = self.animations[self.get_animation_key()][self.frame_index]
+        self.mask = pygame.mask.from_surface(self.image)
+        self._last_visual_key = None
+        self.draw_layer = 1
         self.rect = self.image.get_rect(midbottom=pos)
         self.collision_sprites = collision_sprites
-        self.groupss = groups
+        self.sprite_groups = groups
         self.camera_group = camera_group
         self.game = None
 
@@ -38,8 +44,8 @@ class Player(Entity):
         # Movement---------
         self.direction = pygame.math.Vector2(0, 0)
         self.speed = 200
-        self.gravity = 30
-        self.jump_speed = -11.6
+        self.gravity = 1800
+        self.jump_speed = -696
         self.jumping = False
         self.facing_right = True
 
@@ -54,7 +60,7 @@ class Player(Entity):
         self.dash_cd = 1
         self.time_since_last_dash = 0
         self.attack_cd_after_dash = 500
-        self.last_dash_end_time = 0
+        self.last_dash_end_time = -self.attack_cd_after_dash
 
         # Attack---------
         self.attacking = False
@@ -67,8 +73,8 @@ class Player(Entity):
         self.last_attack_time = 0
 
         #throwing knife attack----------
-        self.throw_hand = self.import_folder('Assets/Player/Throw/hand')
-        self.throw_body = self.import_folder('Assets/Player/Throw/base')
+        self.throw_hand = self.import_folder(resource_path('Assets', 'Player', 'throw', 'hand'))
+        self.throw_body = self.import_folder(resource_path('Assets', 'Player', 'throw', 'base'))
         self.throw_frame_index = 0
         self.throwing = False
         self.throw_direction = pygame.Vector2(1, 0)
@@ -76,7 +82,7 @@ class Player(Entity):
         self.max_knives = 4
 
         #hp potions-------------
-        self.potion_presed = False
+        self._potion_pressed = False
         self.potions = 2
         self.max_potions = 2
 
@@ -84,23 +90,25 @@ class Player(Entity):
 
 #-----------------------------------------------getters n setters-----------------------------------------------
     def set_hp(self, hp):
-        self.__hp = hp
+        self.__hp = max(0, min(hp, self.max_hp))
     
     def get_hp(self):
         return self.__hp
+
+    def set_stamina(self, stamina):
+        self.__stamina = max(0, min(stamina, self.max_stamina))
     
     def get_stamina(self):
         return self.__stamina
 #-----------------------------------------------Importing thingy-----------------------------------------------
     def import_assets(self):
-        base_path = join(dirname(abspath(__file__)), '..', 'Assets', 'Player')
+        base_path = resource_path('Assets', 'Player')
         for action in self.animations:
             full_path = join(base_path, action)
             self.animations[action] = self.import_folder(full_path)
 
     def import_folder(self, path):
-        return [pygame.image.load(join(path, f)).convert_alpha()
-                for f in sorted(listdir(path), key=lambda x: int(x.split('.')[0]))]
+        return load_animation_frames(path)
 
 ##-----------------------------------------------Movement-----------------------------------------------
     def jump(self, keys):
@@ -140,10 +148,15 @@ class Player(Entity):
             self.dash_timer += dt
             dash_dir = 1 if self.facing_right else -1
             self.player_hitbox.x += dash_dir * self.dash_speed * dt
+            self.collision('horizontal', move_x=dash_dir)
+            self.clamp_to_map_bounds()
 
             if self.dash_timer >= self.dash_duration:
                 self.is_dashing = False
-                self.invincible = False
+                if pygame.time.get_ticks() - self.last_hit_time > self.invincibility_duration:
+                    self.invincible = False
+                self.attacking = False
+                self.attacking_two = False
                 self.attack_locked = False
                 self.last_dash_end_time = pygame.time.get_ticks()
                 self.state = 'idle'
@@ -152,7 +165,7 @@ class Player(Entity):
         if self.on_ground():
             self.air_dash = False
 
-    def move(self, dt):
+    def move(self, dt=0):
         keys = pygame.key.get_pressed()
         mouse_pressed = pygame.mouse.get_pressed()
 
@@ -170,24 +183,32 @@ class Player(Entity):
     def attack(self, mouse_pressed):
         current_time = pygame.time.get_ticks()
 
-        #biar nggk bisa attack klo pas nge dash sma cd setelah dashny blm brakhir
-        if self.is_dashing or current_time - self.last_dash_end_time < self.attack_cd_after_dash:
+        # Always release button latch when LMB is up so it never gets stuck during dash/throw/heal
+        if not mouse_pressed[0]:
+            self.attack_button_pressed = False
+            return
+
+        # Prevent attacking during dash, dash recovery, knife throw, or heal animation
+        if (
+            self.is_dashing
+            or self.throwing
+            or self.state == 'heal'
+            or current_time - self.last_dash_end_time < self.attack_cd_after_dash
+        ):
             return
 
         if current_time - self.last_attack_time > self.combo_reset_time:
             self.current_combo = 1
 
-        if mouse_pressed[0] and not self.attack_button_pressed:
-            self.attack_button_pressed = True
-            self.last_attack_time = current_time
-
-            if self.current_combo == 1 and not self.attacking:
+        if not self.attack_button_pressed:
+            if self.current_combo == 1 and not self.attacking and not self.attacking_two:
+                self.attack_button_pressed = True
+                self.last_attack_time = current_time
                 self.start_attack('attack1')
-            elif self.current_combo == 2 and not self.attacking_two:
+            elif self.current_combo == 2 and not self.attacking_two and not self.attacking:
+                self.attack_button_pressed = True
+                self.last_attack_time = current_time
                 self.start_attack('attack2')
-
-        elif not mouse_pressed[0]:
-            self.attack_button_pressed = False
 
     def start_attack(self, state):
         stamina_cost = 0.5
@@ -205,15 +226,17 @@ class Player(Entity):
         swing.play()
 
         hitbox = self.attack_hitbox()
-        for enemy in self.groupss:
-            if isinstance(enemy, (Entity)):
-                target_hitbox = getattr(enemy, 'entity_hitbox', getattr(enemy, 'hitbox', None))
+        for enemy in self.sprite_groups:
+            if isinstance(enemy, Entity) and enemy is not self:
+                if getattr(enemy, 'death_time', 0) != 0:
+                    continue
+                target_hitbox = enemy.get_hitbox()
                 if target_hitbox and hitbox.colliderect(target_hitbox):
                     damage = 100 if isinstance(enemy, Noliictu) else 1
                     enemy.take_damage(damage)
 
                     effect_pos = target_hitbox.center
-                    SlashEffect(effect_pos, self.groupss)
+                    SlashEffect(effect_pos, self.sprite_groups)
                     
                     if self.game:
                         self.game.shake_timer = 0.2  # shake for 0.2 seconds
@@ -222,7 +245,11 @@ class Player(Entity):
     def attack_hitbox(self):
         hitbox = self.player_hitbox.copy()
         hitbox.height = 32
-        hitbox.width += 25 if self.facing_right else -45
+        hitbox.width = self.player_hitbox.width + 25
+        if self.facing_right:
+            hitbox.left = self.player_hitbox.left
+        else:
+            hitbox.right = self.player_hitbox.right
         return hitbox
 
     def take_damage(self, damage):
@@ -247,24 +274,30 @@ class Player(Entity):
 
 #-----------------------------------------------using stuffs-----------------------------------------------
     def throw_knife(self, mouse_pressed):
-         if self.knives != 0:
+         if self.knives != 0 and not self.is_dashing and self.state != 'heal':
             if mouse_pressed[2] and not self.throwing:
                 self.throwing = True
                 self.throw_frame_index = 0
+                self.attacking = False
+                self.attacking_two = False
                 self.attack_locked = True
 
                 mouse_pos = pygame.Vector2(pygame.mouse.get_pos())
 
                 player_screen_pos = pygame.Vector2(self.rect.center) + self.camera_group.offset
 
-                self.throw_direction = (mouse_pos - player_screen_pos).normalize()
+                throw_vec = mouse_pos - player_screen_pos
+                if throw_vec.length() > 0:
+                    self.throw_direction = throw_vec.normalize()
+                else:
+                    self.throw_direction = pygame.Vector2(1 if self.facing_right else -1, 0)
                 self.facing_right = self.throw_direction.x >= 0
 
                 world_mouse = self.rect.center + (mouse_pos - player_screen_pos)
 
-                enemies = [s for s in self.groupss if isinstance(s, (Entity))]
+                enemies = [s for s in self.sprite_groups if isinstance(s, Entity) and s is not self]
                 throw.play()
-                PlayerKnife(self.rect.center, world_mouse, self.groupss, enemies)
+                PlayerKnife(self.rect.center, world_mouse, self.sprite_groups, enemies)
                 self.knives -= 1
 
     def use_potion(self):
@@ -273,41 +306,47 @@ class Player(Entity):
         if keys[pygame.K_q]:
             if not self._potion_pressed:
                 self._potion_pressed = True
-                if self.potions > 0 and self.__hp < self.max_hp:
+                if not self.dead and self.potions > 0 and self.__hp < self.max_hp:
                     self.__hp = min(self.__hp + 1, self.max_hp)
                     heal.play()
                     self.potions -= 1
                     self.state = 'heal'
                     self.frame_index = 0
+                    self.attacking = False
+                    self.attacking_two = False
+                    self.throwing = False
+                    self.hand_image = None
+                    self.is_dashing = False
                     self.attack_locked = True
         else:
             self._potion_pressed = False
 
 #-----------------------------------------------Physics thingy-----------------------------------------------
+    def clamp_to_map_bounds(self):
+        if self.game and hasattr(self.game, 'map_w'):
+            if self.player_hitbox.left < 0:
+                self.player_hitbox.left = 0
+            elif self.player_hitbox.right > self.game.map_w:
+                self.player_hitbox.right = self.game.map_w
+            self.rect.center = self.player_hitbox.center
+
     def add_gravity(self, dt):
         self.direction.y += self.gravity * dt
-        self.player_hitbox.y += self.direction.y
+        self.player_hitbox.y += self.direction.y * dt
         self.collision('vertical')
 
         self.player_hitbox.x += self.direction.x * self.speed * dt
         self.collision('horizontal')
+        self.clamp_to_map_bounds()
 
         self.rect.center = self.player_hitbox.center
 
-    def collision(self, direction):
-        for sprite in self.collision_sprites:
-            if sprite.rect.colliderect(self.player_hitbox):
-                if direction == 'horizontal':
-                    if self.direction.x > 0: self.player_hitbox.right = sprite.rect.left
-                    elif self.direction.x < 0: self.player_hitbox.left = sprite.rect.right
-                elif direction == 'vertical':
-                    if self.direction.y > 0:
-                        self.player_hitbox.bottom = sprite.rect.top
-                        self.direction.y = 0
-                        self.jumping = False
-                    elif self.direction.y < 0:
-                        self.player_hitbox.top = sprite.rect.bottom
-                        self.direction.y = 0
+    def collision(self, direction, move_x=None):
+        _, landed = resolve_tile_collisions(
+            self.player_hitbox, self.collision_sprites, self.direction, direction, move_x=move_x
+        )
+        if landed:
+            self.jumping = False
         self.rect.center = self.player_hitbox.center
 
     def on_ground(self):
@@ -330,12 +369,20 @@ class Player(Entity):
         }[self.state]
 
     def update_state(self):
+        # Self-healing invariants so attack flags can never remain orphaned outside attack states
+        if self.state != 'attack1':
+            self.attacking = False
+        if self.state != 'attack2':
+            self.attacking_two = False
+        if not self.throwing and self.state not in ('attack1', 'attack2', 'dash', 'heal'):
+            self.attack_locked = False
+
         if self.attack_locked or self.throwing or self.state in ['heal', 'attack1', 'attack2', 'dash']:
             return
 
         if self.direction.y < 0:
             self.state = 'jump'
-        elif self.direction.y > 1 and not self.on_ground():
+        elif self.direction.y > 60 and not self.on_ground():
             self.state = 'fall'
         elif self.direction.x != 0:
             self.state = 'move'
@@ -348,23 +395,29 @@ class Player(Entity):
             if self.throw_frame_index >= len(self.throw_hand):
                 self.throw_frame_index = 0
                 self.throwing = False
+                self.attacking = False
+                self.attacking_two = False
                 self.hand_image = None
                 self.state = 'idle'
                 self.attack_locked = False
                 return
 
-            self.image = self.throw_body[int(self.throw_frame_index)]
-            self.hand_image = self.throw_hand[int(self.throw_frame_index)]
-
-            if not self.facing_right:
-                self.image = pygame.transform.flip(self.image, True, False)
-                self.hand_image = pygame.transform.flip(self.hand_image, True, False)
+            idx = int(self.throw_frame_index)
+            visual_key = ('throw', idx, self.facing_right)
+            if visual_key != self._last_visual_key:
+                self._last_visual_key = visual_key
+                self.image = self.throw_body[idx]
+                self.hand_image = self.throw_hand[idx]
+                if not self.facing_right:
+                    self.image = pygame.transform.flip(self.image, True, False)
+                    self.hand_image = pygame.transform.flip(self.hand_image, True, False)
+                self.mask = pygame.mask.from_surface(self.image)
             return  # skip rest while throwing
 
 
 
         frames = self.animations[self.get_animation_key()]
-        self.frame_index += (8 if 'attack' in self.state or self.state == 'Dash' else 6) * dt
+        self.frame_index += (8 if 'attack' in self.state or self.state == 'dash' else 6) * dt
 
         if self.frame_index >= len(frames):
             self.frame_index = 0
@@ -380,15 +433,25 @@ class Player(Entity):
                 self.state = 'idle'
             elif self.state == 'dash':
                 self.is_dashing = False
+                if pygame.time.get_ticks() - self.last_hit_time > self.invincibility_duration:
+                    self.invincible = False
                 self.attack_locked = False
+                self.last_dash_end_time = pygame.time.get_ticks()
                 self.state = 'idle'
             elif self.state == 'heal':
-                self.attack_locked = True
+                self.attack_locked = False
                 self.state = 'idle'
         
-        self.image = frames[int(self.frame_index)]
-        if not self.facing_right:
-            self.image = pygame.transform.flip(self.image, True, False)
+        idx = int(self.frame_index)
+        anim_key = self.get_animation_key()
+        visual_key = (anim_key, idx, self.facing_right)
+        if visual_key != self._last_visual_key:
+            self._last_visual_key = visual_key
+            frames = self.animations[anim_key]
+            self.image = frames[idx]
+            if not self.facing_right:
+                self.image = pygame.transform.flip(self.image, True, False)
+            self.mask = pygame.mask.from_surface(self.image)
 
 #-----------------------------------------------Update-----------------------------------------------
     def update(self, dt):
@@ -411,14 +474,14 @@ class Player(Entity):
             self.__stamina = min(self.__stamina + regen_amount, self.max_stamina)
 
         #playa invicible, utk testing----------
-        if self.invincible and pygame.time.get_ticks() - self.last_hit_time > self.invincibility_duration:
+        if self.invincible and not self.is_dashing and pygame.time.get_ticks() - self.last_hit_time > self.invincibility_duration:
             self.invincible = False
 
 
 class PlayerKnife(pygame.sprite.Sprite):
     def __init__(self, pos, target_pos, groups, enemies):
         super().__init__(groups)
-        self.image_original = pygame.image.load(join('Assets', 'Player', 'Throw', 'knife', '0.png')).convert_alpha()
+        self.image_original = load_image_cached(resource_path('Assets', 'Player', 'throw', 'knife', '0.png'))
 
         self.start_pos = pygame.Vector2(pos)
         direction_vector = pygame.Vector2(target_pos) - self.start_pos
@@ -445,7 +508,9 @@ class PlayerKnife(pygame.sprite.Sprite):
             return
 
         for enemy in self.enemies:
-            target_hitbox = getattr(enemy, 'entity_hitbox', getattr(enemy, 'hitbox', None))
+            if not enemy.alive() or getattr(enemy, 'death_time', 0) != 0:
+                continue
+            target_hitbox = enemy.get_hitbox()
             if target_hitbox and self.rect.colliderect(target_hitbox):
                 if isinstance(enemy, Noliictu):
                     enemy.take_damage(100)

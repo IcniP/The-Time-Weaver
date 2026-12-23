@@ -1,5 +1,7 @@
-from settings import *
-from entity import *
+import pygame
+
+from entity import Entity
+from settings import load_animation_frames, resource_path
 
 class BossBase(Entity):
     def __init__(self, pos, groups, player, boss_name, animation_paths):
@@ -21,19 +23,15 @@ class BossBase(Entity):
         self.is_damaged = False
 
         self.facing_right = True
+        self._last_visual_key = None
 
     def import_assets(self, animation_paths):
         for key, relative_path in animation_paths.items():
-            base_path = join('Assets', 'Enemy', *relative_path)
+            base_path = resource_path('Assets', 'Enemy', *relative_path)
             self.animations[key] = self.import_folder(base_path)
 
     def import_folder(self, path):
-        images = []
-        for file_name in sorted(listdir(path), key=lambda x: int(x.split('.')[0])):
-            full_path = join(path, file_name)
-            image = pygame.image.load(full_path).convert_alpha()
-            images.append(image)
-        return images
+        return load_animation_frames(path)
 
     def animate(self, dt):
         if self.player.rect.centerx < self.rect.centerx:
@@ -47,15 +45,16 @@ class BossBase(Entity):
         if self.frame_index >= len(frames):
             self.frame_index = 0
 
-        original_image = frames[int(self.frame_index)]
-
-        # Flip kalau perlu
-        if self.facing_right:
-            self.image = original_image
-        else:
-            self.image = pygame.transform.flip(original_image, True, False)
-
-        self.mask = pygame.mask.from_surface(self.image)
+        idx = int(self.frame_index)
+        visual_key = (self.status, idx, self.facing_right)
+        if visual_key != self._last_visual_key:
+            self._last_visual_key = visual_key
+            original_image = frames[idx]
+            if self.facing_right:
+                self.image = original_image
+            else:
+                self.image = pygame.transform.flip(original_image, True, False)
+            self.mask = pygame.mask.from_surface(self.image)
 
     def play_animation(self, animation_name):
         if animation_name in self.animations:
@@ -71,18 +70,5 @@ class BossBase(Entity):
         print(f"{self.boss_name} has been defeated!")
         self.kill()
 
-    def check_collision_with_player(self):
-        if not self.alive():
-            return
-
-        if not self.player.attacking:
-            self.is_damaged = False
-            return
-
-        attack_hitbox = self.player.attack_hitbox()
-        if attack_hitbox.width != 0 or attack_hitbox.height != 0:
-            return
-
     def update(self, dt):
         self.animate(dt)
-        self.check_collision_with_player()

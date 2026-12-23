@@ -1,6 +1,10 @@
-from settings import *
-from entity import *
-from effects import *
+import math
+from os.path import join
+import pygame
+
+from effects import FireBlast, draw_windup_glint, wraith_attack, wraith_hit
+from entity import Entity
+from settings import TILE_SIZE, WINDOW_HEIGHT, WINDOW_WIDTH, load_animation_frames, load_image_cached, resource_path
 
 class Fly(Entity):
     def __init__(self, pos, groups, collision_sprites, player, range_rect = None):
@@ -17,7 +21,7 @@ class Fly(Entity):
 
         self.import_assets()
         self.image = self.animations[self.state][self.frame_index]
-        self.rect = self.image.get_rect(midbottom=pos)
+        self.rect = self.image.get_rect(center=pos)
         self.direction = pygame.Vector2(1, 0)
         self.speed = 100
         self.facing_right = True
@@ -29,6 +33,9 @@ class Fly(Entity):
         # Attack
         self.attack_cd = 3000  # ms
         self.last_attack_time = 0
+        self.winding_up = False
+        self.windup_timer = 0.0
+        self.windup_duration = 0.4
         self.projectiles = groups  # will spawn projectiles into AllSprites
 
         self.entity_hitbox = pygame.Rect(0, 0, 32, 32)
@@ -38,27 +45,21 @@ class Fly(Entity):
         self.death_duration = 400
     
     def import_assets(self):
-        base_path = join(dirname(abspath(__file__)), '..', 'Assets', 'Enemy', 'Wraith')
+        base_path = resource_path('Assets', 'Enemy', 'Wraith')
         for action in self.animations:
             full_path = join(base_path, action)
             self.animations[action] = self.import_folder(full_path)
 
     def import_folder(self, path):
-        return [pygame.image.load(join(path, f)).convert_alpha()
-                for f in sorted(listdir(path), key=lambda x: int(x.split('.')[0]))]
-    
-    def get_range_zone(self, pos):
-        for rect in getattr(self, 'player', None).collision_sprites:
-            if hasattr(rect, 'name') and rect.name == 'range':
-                if rect.rect.collidepoint(pos):
-                    return rect.rect
-        return None
+        return load_animation_frames(path)
 
     def take_damage(self, damage):
+        if self.death_time != 0:
+            return
         self.__hp -= damage
 
-        if hasattr(self, 'player_ref'):
-            dx = self.entity_hitbox.centerx - self.player_ref.player_hitbox.centerx
+        if self.player:
+            dx = self.entity_hitbox.centerx - self.player.player_hitbox.centerx
             self.direction.x = 1 if dx > 0 else -1
 
         if self.__hp <= 0:
@@ -72,9 +73,16 @@ class Fly(Entity):
         surf.set_colorkey((0, 0, 0))
         self.image = surf
         self.direction = pygame.math.Vector2(0, 0)
+        self.winding_up = False
         self.attacking = False
 
-    def move(self, dt):
+    def move(self, dt=0):
+        if self.winding_up:
+            # Face player while telegraphing claw attack
+            dx = self.player.player_hitbox.centerx - self.rect.centerx
+            self.facing_right = dx < 0
+            return
+
         self.rect.x += self.direction.x * self.speed * dt
 
         if self.rect.centerx < self.left_bound:
@@ -87,8 +95,18 @@ class Fly(Entity):
         self.facing_right = self.direction.x < 0
     
     def can_attack(self):
-        if self.range_rect and not self.range_rect.colliderect(self.player.player_hitbox):
+        px, py = self.player.player_hitbox.center
+        wx, wy = self.rect.center
+        if abs(px - wx) > WINDOW_WIDTH // 2 + 24 or abs(py - wy) > WINDOW_HEIGHT // 2 + 24:
             return False
+
+        if self.range_rect:
+            if not self.range_rect.colliderect(self.player.player_hitbox):
+                return False
+        else:
+            dist = pygame.Vector2(wx, wy).distance_to((px, py))
+            if dist > TILE_SIZE * 10:
+                return False
         
         now = pygame.time.get_ticks()
         if now - self.last_attack_time > self.attack_cd:
@@ -117,14 +135,32 @@ class Fly(Entity):
         if not self.facing_right:
             self.image = pygame.transform.flip(self.image, True, False)
 
+    def draw(self, surface, offset):
+        if self.death_time != 0 or not self.winding_up:
+            return
+        progress = min(1.0, max(0.0, self.windup_timer / self.windup_duration))
+        # Wraith sprites face left when facing_right=True; place glint on claws facing player
+        px = self.player.player_hitbox.centerx
+        claw_dir = 1 if px >= self.rect.centerx else -1
+        gx = self.rect.centerx + claw_dir * 11
+        gy = self.rect.centery + 5
+        draw_windup_glint(surface, (gx + offset.x, gy + offset.y), progress, color=(255, 255, 255), max_radius=7)
+
     def update(self, dt):
         now = pygame.time.get_ticks()
 
         if self.death_time == 0:
             self.entity_hitbox.center = self.rect.center
             self.move(dt)
-            if self.can_attack():
-                self.shoot()
+            if self.winding_up:
+                self.windup_timer += dt
+                if self.windup_timer >= self.windup_duration:
+                    self.winding_up = False
+                    self.windup_timer = 0.0
+                    self.shoot()
+            elif self.can_attack():
+                self.winding_up = True
+                self.windup_timer = 0.0
             self.update_animation(dt)
         elif now - self.death_time >= self.death_duration:
             self.kill()
@@ -137,7 +173,7 @@ class FireBall(pygame.sprite.Sprite):
         self.collision_sprites = collision_sprites
 
         # Base image
-        base_image = pygame.image.load(join('Assets', 'Enemy', 'Wraith', 'projectile', '0.png')).convert_alpha()
+        base_image = load_image_cached(resource_path('Assets', 'Enemy', 'Wraith', 'projectile', '0.png'))
         self.original_image = base_image
 
         # Direction setup
@@ -148,7 +184,7 @@ class FireBall(pygame.sprite.Sprite):
         # Rotate the image to face direction where playa is
         angle = math.degrees(math.atan2(-self.direction.y, self.direction.x)) + 180
         self.image = pygame.transform.rotate(self.original_image, angle)
-        self.rect = self.image.get_rect()
+        self.rect = self.image.get_rect(center=pos)
 
         self.mask = pygame.mask.from_surface(self.image)
 
@@ -160,7 +196,7 @@ class FireBall(pygame.sprite.Sprite):
     def update(self, dt):
         move = self.direction * self.speed * dt
         self.pos += move
-        self.rect.midleft = self.pos
+        self.rect.center = self.pos
 
         # Range check
         if self.start_pos.distance_to(self.pos) > self.range:

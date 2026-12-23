@@ -1,12 +1,16 @@
-from settings import *
-from entity import *
-from effects import *
+import random
+from os.path import join
+import pygame
+
+from effects import StompDust, bookie_die, bookie_hit, bookie_stomp, draw_windup_glint
+from entity import Entity, KnifeDrop, resolve_tile_collisions
+from settings import TILE_SIZE, load_image_cached, resource_path
 
 class Monstrosity(Entity):
     def __init__(self, pos, groups, collision_sprites, player):
         super().__init__(groups)
         self.player_ref = player
-        self.groupss = groups
+        self.sprite_groups = groups
         self.animations = {}
         self.state = 'idle'
         self.frame_index = 0
@@ -14,7 +18,7 @@ class Monstrosity(Entity):
 
         self.collision_sprites = collision_sprites
         self.direction = pygame.math.Vector2(0, 0)
-        self.gravity = 30
+        self.gravity = 1800
         self.speed = 100
         self.facing_right = True
 
@@ -29,10 +33,14 @@ class Monstrosity(Entity):
         #jump
         self.jump_cd = 2000
         self.last_jump_time = 0
-        self.jump_speed = -11.5
+        self.jump_speed = -690
         self.jump_distance = TILE_SIZE * 5
         self.impact_radius = TILE_SIZE * 2
         self.has_impacted = False
+        self.winding_up = False
+        self.windup_timer = 0.0
+        self.windup_duration = 0.4
+        self.pending_jump_dir = 1
 
         #hp
         self.__hp = 5
@@ -42,15 +50,15 @@ class Monstrosity(Entity):
 
 #-----------------------------------------------Importing thingy-----------------------------------------------
     def import_assets(self):
-        base_path = join(dirname(abspath(__file__)), '..', 'Assets', 'Enemy', 'Bookie')
-        self.animations['Idle'] = pygame.image.load(join(base_path, 'idle.png')).convert_alpha()
-        self.animations['Jump'] = pygame.image.load(join(base_path, 'jump.png')).convert_alpha()
-        self.animations['Fall'] = pygame.image.load(join(base_path, 'fall.png')).convert_alpha()
+        base_path = resource_path('Assets', 'Enemy', 'Bookie')
+        self.animations['Idle'] = load_image_cached(join(base_path, 'idle.png'))
+        self.animations['Jump'] = load_image_cached(join(base_path, 'jump.png'))
+        self.animations['Fall'] = load_image_cached(join(base_path, 'fall.png'))
         
 #-----------------------------------------------World interaction thingy-----------------------------------------------
     def add_gravity(self, dt):
         self.direction.y += self.gravity * dt
-        self.entity_hitbox.y += self.direction.y
+        self.entity_hitbox.y += self.direction.y * dt
         self.collision('vertical')
 
         self.entity_hitbox.x += self.direction.x * self.speed * dt
@@ -59,37 +67,41 @@ class Monstrosity(Entity):
         self.rect.center = self.entity_hitbox.center
 
     def collision(self, direction):
-        for sprite in self.collision_sprites:
-            if sprite.rect.colliderect(self.entity_hitbox):
-                if direction == 'horizontal':
-                    if self.direction.x > 0: self.entity_hitbox.right = sprite.rect.left
-                    elif self.direction.x < 0: self.entity_hitbox.left = sprite.rect.right
-                elif direction == 'vertical':
-                    if self.direction.y > 0:
-                        self.entity_hitbox.bottom = sprite.rect.top
-                        self.direction.y = 0
-                        self.direction.x = 0 #make bookie stay after fall n not sliding
-                        self.handle_impact()
-                    elif self.direction.y < 0:
-                        self.entity_hitbox.top = sprite.rect.bottom
-                        self.direction.y = 0
+        _, landed = resolve_tile_collisions(
+            self.entity_hitbox, self.collision_sprites, self.direction, direction
+        )
+        if landed:
+            self.direction.x = 0  # make bookie stay after fall n not sliding
+            self.handle_impact()
         self.rect.center = self.entity_hitbox.center
 
-    def move(self, dt):
+    def move(self, dt=0):
         now = pygame.time.get_ticks()
         px, py = self.player_ref.player_hitbox.center
         ex, ey = self.entity_hitbox.center
+
+        if self.winding_up:
+            self.direction.x = 0
+            self.windup_timer += dt
+            if self.windup_timer >= self.windup_duration:
+                self.winding_up = False
+                self.windup_timer = 0.0
+                self.last_jump_time = now
+                self.direction.y = self.jump_speed
+                self.direction.x = self.pending_jump_dir
+                self.facing_right = self.direction.x < 0
+                self.has_impacted = False
+            return
 
         distance_x = abs(px - ex)
         same_height = abs(py - ey) < TILE_SIZE
 
         if distance_x <= TILE_SIZE * 5 and same_height and self.direction.y == 0:
             if now - self.last_jump_time >= self.jump_cd:
-                self.last_jump_time = now
-                self.direction.y = self.jump_speed
-                self.direction.x = 1 if px > ex else -1
-                self.facing_right = self.direction.x < 0
-                self.has_impacted = False
+                self.winding_up = True
+                self.windup_timer = 0.0
+                self.pending_jump_dir = 1 if px > ex else -1
+                self.facing_right = self.pending_jump_dir < 0
     
     def handle_impact(self):
         if self.has_impacted:
@@ -98,7 +110,7 @@ class Monstrosity(Entity):
         self.has_impacted = True
         self.state = 'idle'
         dust_pos = self.entity_hitbox.midbottom
-        StompDust(dust_pos, self.groups())
+        StompDust(dust_pos, self.sprite_groups)
         bookie_stomp.play()
 
         # Left stomp area
@@ -119,6 +131,8 @@ class Monstrosity(Entity):
             self.player_ref.game.shake_duration = 0.2
     
     def take_damage(self, damage):
+        if self.death_time != 0:
+            return
         self.__hp -= damage
         bookie_hit.play()
 
@@ -127,9 +141,9 @@ class Monstrosity(Entity):
             self.direction.x = 1 if dx > 0 else -1
 
             knockback_speed = 100
-            knockback_upward = -300
+            knockback_upward = -600
             self.direction.x *= knockback_speed / self.speed
-            self.direction.y = knockback_upward / self.gravity
+            self.direction.y = knockback_upward
 
         if self.__hp <= 0:
             bookie_die.play()
@@ -146,23 +160,24 @@ class Monstrosity(Entity):
         surf.set_colorkey((0, 0, 0))
         self.image = surf
         self.direction = pygame.math.Vector2(0, 0)
+        self.winding_up = False
         self.attacking = False
 
         if random.randint(1, 100) <= 40:
-            KnifeDrop(self.rect.center, self.groupss, self.player_ref)
+            KnifeDrop(self.rect.center, self.sprite_groups, self.player_ref)
 
 #-----------------------------------------------Animation thingy-----------------------------------------------
     def get_animation_key(self):
         if self.direction.y < 0:
             return 'Jump'
-        elif self.direction.y > 1:
+        elif self.direction.y > 60:
             return 'Fall'
         return 'Idle'
 
     def update_state(self):
         if self.direction.y < 0:
             self.state = 'jump'
-        elif self.direction.y > 1:
+        elif self.direction.y > 60:
             self.state = 'fall'
         else:
             self.state = 'idle'
@@ -171,6 +186,15 @@ class Monstrosity(Entity):
         self.image = self.animations[self.get_animation_key()]
         if not self.facing_right:
             self.image = pygame.transform.flip(self.image, True, False)
+
+    def draw(self, surface, offset):
+        if self.death_time != 0 or not self.winding_up:
+            return
+        progress = min(1.0, max(0.0, self.windup_timer / self.windup_duration))
+        # Upper front corner of Bookie's body
+        gx = (self.entity_hitbox.right - 4) if self.pending_jump_dir > 0 else (self.entity_hitbox.left + 4)
+        gy = self.entity_hitbox.top + 4
+        draw_windup_glint(surface, (gx + offset.x, gy + offset.y), progress, color=(255, 255, 255), max_radius=8)
 
     def update(self, dt):
         now = pygame.time.get_ticks()

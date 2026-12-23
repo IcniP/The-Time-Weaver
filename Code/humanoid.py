@@ -1,12 +1,16 @@
-from settings import *
-from effects import *
-from entity import *
+import random
+from os.path import join
+import pygame
+
+from effects import draw_windup_glint, skelly_die, skelly_hit
+from entity import Entity, KnifeDrop, PotionDrop, resolve_tile_collisions
+from settings import TILE_SIZE, load_animation_frames, resource_path
 
 # ========================= Humanoid Class =========================
 class Humanoid(Entity):
     def __init__(self, type, pos, groups, collision_sprites):
         super().__init__(groups)
-        self.groupss = groups
+        self.sprite_groups = groups
         self.type = type
         self.animations = {k: [] for k in ['Idle', 'Move', 'Attack']}
         self.import_assets()
@@ -22,7 +26,7 @@ class Humanoid(Entity):
         self.direction = pygame.math.Vector2(-1, 0)
         self.spear_direction = pygame.math.Vector2(0, 0) #agar spear nggk ngikut jalan kalau directionny berubah2
         self.speed = 60
-        self.gravity = 50
+        self.gravity = 3000
         self.facing_right = False
         self.left_bound = None
         self.right_bound = None
@@ -39,15 +43,16 @@ class Humanoid(Entity):
 
         # Combat
         #attack delay before executing it
-        self.attack_windup = 1000  # milliseconds before the attack executes
+        self.attack_windup = 450  # milliseconds before sword/axe executes
+        self.spear_windup = 650  # milliseconds before spear thrust executes
         self.attack_started_time = 0
-        self.attack_ready = False  # set True when wind-up ends
+        self.attack_ready = False  # set True when wind-up is active
         self.damage_applied = False
         
         #sword n axe
         self.attacking = False
-        self.attack_cd = 3000
-        self.last_attack_time = 0
+        self.attack_cd = 1500
+        self.last_attack_time = -self.attack_cd
         self.entity_hitbox = pygame.Rect(0, 0, 16, 32)
 
         #spear
@@ -57,7 +62,7 @@ class Humanoid(Entity):
         self.thrust_direction = 0
         self.thrust_progress = 0
         self.thrust_cd = 2000
-        self.last_thrust_time = 0
+        self.last_thrust_time = -self.thrust_cd
 
         # Health
         self.__hp = {'Sword': 2, 'Spear': 3, 'Axe': 4}.get(self.type, 1)
@@ -66,28 +71,29 @@ class Humanoid(Entity):
 
 #-----------------------------------------------Importing thingy-----------------------------------------------
     def import_assets(self):
-        base_path = join(dirname(abspath(__file__)), '..', 'Assets', 'Enemy', 'Skelly', self.type)
+        base_path = resource_path('Assets', 'Enemy', 'Skelly', self.type)
         for action in self.animations:
             full_path = join(base_path, action)
             self.animations[action] = self.import_folder(full_path)
 
     def import_folder(self, path):
-        return [pygame.image.load(join(path, f)).convert_alpha()
-                for f in sorted(listdir(path), key=lambda x: int(x.split('.')[0]))]
+        return load_animation_frames(path)
 
 #-----------------------------------------------status thingy-----------------------------------------------
     def take_damage(self, damage):
+        if self.death_time != 0:
+            return
         self.__hp -= damage
         skelly_hit.play()
 
         if hasattr(self, 'player_ref'):
             dx = self.entity_hitbox.centerx - self.player_ref.player_hitbox.centerx
             knockback_speed = 100
-            knockback_upward = -300
+            knockback_upward = -360
 
             self.direction.x = 1 if dx > 0 else -1
             self.direction.x *= knockback_speed / self.speed
-            self.direction.y = knockback_upward / self.gravity
+            self.direction.y = knockback_upward
 
             self.knockback_timer = pygame.time.get_ticks()
 
@@ -110,12 +116,12 @@ class Humanoid(Entity):
 
         if random.randint(1, 100) <= 40:
             if random.randint(1, 100) <= 50:
-                KnifeDrop(self.rect.center, self.groupss, self.player_ref)
+                KnifeDrop(self.rect.center, self.sprite_groups, self.player_ref)
             else:
-                PotionDrop(self.rect.center, self.groupss, self.player_ref)
+                PotionDrop(self.rect.center, self.sprite_groups, self.player_ref)
 
 #-----------------------------------------------movement thingy-----------------------------------------------
-    def move(self):
+    def move(self, dt=0):
         now = pygame.time.get_ticks()
 
         if not self.wandering or self.type == 'Spear':
@@ -140,10 +146,12 @@ class Humanoid(Entity):
             if cx <= self.left_bound:
                 self.facing_right = True
                 self.state = 'move'
+                self.direction.x = 1
                 self.wander_lap = now
             elif cx >= self.right_bound:
                 self.facing_right = False
                 self.state = 'move'
+                self.direction.x = -1
                 self.wander_lap = now
 
         self.direction.x = max(-1, min(1, self.direction.x))
@@ -154,103 +162,79 @@ class Humanoid(Entity):
                 self.right_bound = rect.right
                 self.zone = rect
     
+    def _melee_behavior(self, detect_top_offset, detect_height):
+        if not hasattr(self, 'player_ref'):
+            self.move()
+            return
+
+        current_time = pygame.time.get_ticks()
+
+        # Never slide or walk while executing an attack swing
+        if self.attacking:
+            self.direction.x = 0
+            return
+
+        # Commit to wind-up even if the player moves away from range
+        if self.attack_ready:
+            self.direction.x = 0
+            self.state = 'idle'
+            if current_time - self.attack_started_time >= self.attack_windup:
+                self.attacking = True
+                self.attack_ready = False
+                self.damage_applied = False
+                self.state = 'attack'
+                self.frame_index = 0
+                self.last_attack_time = current_time
+            return
+
+        player = self.player_ref
+        px, py = player.player_hitbox.center
+        ex, ey = self.entity_hitbox.center
+        dx = px - ex
+        distance_x = abs(dx)
+        dy = abs(py - ey)
+
+        # Engage if player is inside patrol zone, or nearby if this enemy has no zone / player is right beside it
+        in_zone = (self.zone is not None and self.zone.colliderect(player.player_hitbox))
+        nearby_fallback = (distance_x <= TILE_SIZE * 4 and dy <= detect_height) if self.zone is None else (
+            distance_x <= TILE_SIZE * 1.75 and dy <= detect_height
+        )
+
+        if not in_zone and not nearby_fallback:
+            self.move()
+            return
+
+        self.facing_right = dx >= 0
+        attack_reach = TILE_SIZE + 8  # ~40px reach matching 32px slash + half hitboxes
+        vertical_ok = (ey - detect_top_offset) <= py <= (ey - detect_top_offset + detect_height) or dy <= TILE_SIZE
+
+        if distance_x <= attack_reach and vertical_ok:
+            self.direction.x = 0
+            self.state = 'idle'
+            if current_time - self.last_attack_time >= self.attack_cd:
+                self.attack_started_time = current_time
+                self.attack_ready = True
+                self.frame_index = 0
+        elif distance_x <= TILE_SIZE * 4 and vertical_ok:
+            # Approach player while staying inside patrol bounds if present
+            move_dir = 1 if dx > 0 else -1
+            if self.left_bound is not None and move_dir < 0 and ex <= self.left_bound:
+                self.direction.x = 0
+                self.state = 'idle'
+            elif self.right_bound is not None and move_dir > 0 and ex >= self.right_bound:
+                self.direction.x = 0
+                self.state = 'idle'
+            else:
+                self.direction.x = move_dir
+                self.state = 'move'
+        else:
+            self.move()
+
     def sword_behavior(self):
-        if not hasattr(self, 'player_ref'):
-            self.move()
-            return
-        
-        player = self.player_ref
+        self._melee_behavior(detect_top_offset=16, detect_height=32)
 
-        if not self.zone or not self.zone.colliderect(player.player_hitbox):
-            self.move()
-            return
-
-        px, py = player.player_hitbox.center
-        ex, ey = self.entity_hitbox.center
-
-        self.facing_right = px > ex
-        offset = 16 if self.facing_right else -32
-        attack_hitbox = pygame.Rect(ex + offset, ey - 16, 64, 32)
-
-        if attack_hitbox.collidepoint(px, py):
-            dx = px - ex
-            self.direction.x = 1 if dx > 5 else -1 if dx < -5 else 0
-        
-            current_time = pygame.time.get_ticks()
-            distance_x = abs(px - ex)
-
-            if distance_x > TILE_SIZE:
-                self.direction.x = 1 if px > ex else -1
-            else:
-                self.direction.x = 0
-
-                if pygame.time.get_ticks() - self.last_attack_time <= self.attack_cd:
-                    return
-                
-                if not self.attack_ready:
-                    self.attack_started_time = current_time
-                    self.attack_ready = True
-                    self.state = 'attack'
-                    self.damage_applied = False
-                    self.frame_index = 0
-                    return
-
-                # Delay passed? Then actually attack
-                if self.attack_ready and current_time - self.attack_started_time >= self.attack_windup:
-                    self.attacking = True
-                    self.attack_ready = False
-                    self.last_attack_time = current_time
-        else:
-            self.move()
-    
     def axe_behavior(self):
-        if not hasattr(self, 'player_ref'):
-            self.move()
-            return
-        
-        player = self.player_ref
-
-        if not self.zone or not self.zone.colliderect(player.player_hitbox):
-            self.move()
-            return
-
-        px, py = player.player_hitbox.center
-        ex, ey = self.entity_hitbox.center
-
-        self.facing_right = px > ex
-        offset = 16 if self.facing_right else -32
-        attack_hitbox = pygame.Rect(ex + offset, ey - 48, 64, 64)
-
-        if attack_hitbox.collidepoint(px, py):
-            dx = px - ex
-            self.direction.x = 1 if dx > 5 else -1 if dx < -5 else 0
-        
-            current_time = pygame.time.get_ticks()
-            distance_x = abs(px - ex)
-
-            if distance_x > TILE_SIZE:
-                self.direction.x = 1 if px > ex else -1
-            else:
-                self.direction.x = 0
-
-                if pygame.time.get_ticks() - self.last_attack_time <= self.attack_cd:
-                    return
-                    
-                if not self.attack_ready:
-                    self.attack_started_time = current_time
-                    self.attack_ready = True
-                    self.state = 'attack'
-                    self.damage_applied = False
-                    self.frame_index = 0
-                    return
-
-                # Delay passed? Then actually attack
-                if self.attack_ready and current_time - self.attack_started_time >= self.attack_windup:
-                    self.attacking = True
-                    self.attack_ready = False
-                    self.last_attack_time = current_time
-        else:
-            self.move()
+        self._melee_behavior(detect_top_offset=48, detect_height=64)
 
     def spear_behavior(self, dt):
         if not hasattr(self, 'player_ref'):
@@ -276,8 +260,10 @@ class Humanoid(Entity):
         # --- Thrusting logic ---
         if self.thrusting:
             move = self.thrust_direction * self.thrust_speed * dt
+            prev_x = self.entity_hitbox.x
             self.entity_hitbox.x += move
-            self.thrust_progress += abs(move)
+            hit_wall = self.collision('horizontal', move_x=self.thrust_direction)
+            self.thrust_progress += abs(self.entity_hitbox.x - prev_x)
             self.rect.center = self.entity_hitbox.center
 
             # Thrust hitbox
@@ -290,86 +276,71 @@ class Humanoid(Entity):
             if thrust_hitbox.colliderect(player.player_hitbox) and not player.invincible:
                 player.take_damage(1)
 
-            if self.thrust_progress >= self.thrusting_distance:
+            if hit_wall or self.thrust_progress >= self.thrusting_distance:
                 self.thrusting = False
                 self.state = 'idle'
                 self.frame_index = 0
             return
 
         # --- Windup logic (start only once when player first enters range) ---
-        if in_range and not self.attack_ready:
+        if in_range and not self.attack_ready and now - self.last_thrust_time >= self.thrust_cd:
             self.attack_ready = True
             self.attack_started_time = now
-            self.state = 'attack'
+            self.state = 'idle'
             self.frame_index = 0
 
-        # --- Do the thrust after 3s passed (even if player left range) ---
-        if self.attack_ready and now - self.attack_started_time >= 3000:
-            if now - self.last_thrust_time >= self.thrust_cd:
-                self.thrusting = True
-                self.thrust_progress = 0
-                self.thrust_direction = 1 if dx > 0 else -1
-                self.facing_right = self.thrust_direction > 0
-                self.state = 'attack'
-                self.frame_index = 0
-                self.last_thrust_time = now
-                self.attack_ready = False  # reset windup flag
+        # --- Do the thrust after windup passed (even if player left range) ---
+        if self.attack_ready and now - self.attack_started_time >= self.spear_windup:
+            self.thrusting = True
+            self.thrust_progress = 0
+            self.thrust_direction = 1 if dx >= 0 else -1
+            self.facing_right = self.thrust_direction > 0
+            self.state = 'attack'
+            self.frame_index = 0
+            self.last_thrust_time = now
+            self.attack_ready = False  # reset windup flag
 
 #-----------------------------------------------Attack---------------------------------
     def attack_hitbox(self):
         hitbox = self.entity_hitbox.copy()
         if self.type == 'Sword':
-            # Horizontal slash in front
-            hitbox.width = TILE_SIZE  # 32px wide
+            # Horizontal slash starting from center so hugging the skelly still connects
+            hitbox.width = TILE_SIZE + 8
             if self.facing_right:
-                hitbox.left = self.entity_hitbox.right
+                hitbox.left = self.entity_hitbox.centerx
             else:
-                hitbox.right = self.entity_hitbox.left
+                hitbox.right = self.entity_hitbox.centerx
 
         elif self.type == 'Axe':
-            # Bigger hitbox: wide and tall arc
-            hitbox.width = TILE_SIZE
+            # Bigger hitbox: wide and tall arc starting from center
+            hitbox.width = TILE_SIZE + 8
             hitbox.height = TILE_SIZE * 2
             hitbox.top = self.entity_hitbox.top - TILE_SIZE  # reach 1 tile above
             if self.facing_right:
-                hitbox.left = self.entity_hitbox.right
+                hitbox.left = self.entity_hitbox.centerx
             else:
-                hitbox.right = self.entity_hitbox.left
+                hitbox.right = self.entity_hitbox.centerx
 
         return hitbox
 
 #-----------------------------------------------Physics thingy-----------------------------------------------
     def add_gravity(self, dt):
         self.direction.y += self.gravity * dt
-        self.entity_hitbox.y += self.direction.y
+        self.entity_hitbox.y += self.direction.y * dt
         self.collision('vertical')
 
-        if self.type == 'Spear':
-            if self.thrusting:
-                self.entity_hitbox.x += self.spear_direction.x * self.thrust_speed * dt
-            else:
-                self.entity_hitbox.x += self.direction.x * self.speed * dt
-        else:
+        if not (self.type == 'Spear' and self.thrusting):
             self.entity_hitbox.x += self.direction.x * self.speed * dt
-            
-        self.collision('horizontal')
+            self.collision('horizontal')
 
         self.rect.center = self.entity_hitbox.center
 
-    def collision(self, direction):
-        for sprite in self.collision_sprites:
-            if sprite.rect.colliderect(self.entity_hitbox):
-                if direction == 'horizontal':
-                    if self.direction.x > 0: self.entity_hitbox.right = sprite.rect.left
-                    elif self.direction.x < 0: self.entity_hitbox.left = sprite.rect.right
-                elif direction == 'vertical':
-                    if self.direction.y > 0:
-                        self.entity_hitbox.bottom = sprite.rect.top
-                        self.direction.y = 0
-                    elif self.direction.y < 0:
-                        self.entity_hitbox.top = sprite.rect.bottom
-                        self.direction.y = 0
+    def collision(self, direction, move_x=None):
+        collided, _ = resolve_tile_collisions(
+            self.entity_hitbox, self.collision_sprites, self.direction, direction, move_x=move_x
+        )
         self.rect.center = self.entity_hitbox.center
+        return collided
 
 #-----------------------------------------------Animations thingy-----------------------------------------------
     def get_animation_key(self):
@@ -380,16 +351,15 @@ class Humanoid(Entity):
             return
 
         if self.type == 'Spear':
-            if self.thrusting:
-                self.state = 'attack'
-            else:
-                self.state = 'idle'
+            self.state = 'idle'
+        else:
+            self.state = 'move' if self.direction.x != 0 else 'idle'
 
     def update_animation(self, dt):
         frames = self.animations[self.get_animation_key()]
         self.frame_index += (8 if 'attack' in self.state else 6) * dt
 
-        if self.state == 'attack' and int(self.frame_index) == 2 and not self.damage_applied:
+        if self.attacking and self.type != 'Spear' and self.state == 'attack' and int(self.frame_index) >= 2 and not self.damage_applied:
             hitbox = self.attack_hitbox()
             if hitbox.colliderect(self.player_ref.player_hitbox) and not self.player_ref.invincible:
                 self.player_ref.take_damage(1)
@@ -405,6 +375,24 @@ class Humanoid(Entity):
         self.image = frames[int(self.frame_index)]
         if not self.facing_right:
             self.image = pygame.transform.flip(self.image, True, False)
+
+    def draw(self, surface, offset):
+        if self.death_time != 0 or not self.attack_ready:
+            return
+        now = pygame.time.get_ticks()
+        duration = self.spear_windup if self.type == 'Spear' else self.attack_windup
+        progress = min(1.0, max(0.0, (now - self.attack_started_time) / max(1, duration)))
+        dir_sign = 1 if self.facing_right else -1
+        if self.type == 'Spear':
+            gx = self.entity_hitbox.centerx + dir_sign * 18
+            gy = self.entity_hitbox.centery - 2
+        elif self.type == 'Axe':
+            gx = self.entity_hitbox.centerx + dir_sign * 14
+            gy = self.entity_hitbox.centery - 12
+        else:  # Sword
+            gx = self.entity_hitbox.centerx + dir_sign * 14
+            gy = self.entity_hitbox.centery - 6
+        draw_windup_glint(surface, (gx + offset.x, gy + offset.y), progress, color=(255, 255, 255), max_radius=8)
 
 #-----------------------------------------------Update-----------------------------------------------
     def update(self, dt):
