@@ -1,15 +1,18 @@
+import math
+import random
+import xml.etree.ElementTree as ET
 import pygame
-from settings import *
-from entity import *
-from effects import sword_rain, teleport
+
 from bossbase import BossBase
+from effects import sword_rain, teleport
+from settings import load_image_cached, resource_path
 
 class Knive(pygame.sprite.Sprite):
     def __init__(self, pos, target_pos, groups, player):
         super().__init__(groups)
 
         num = random.randint(0, 3)
-        original_image = load_image_cached(join('Assets', 'Enemy', 'noliictu', 'Knive', f'{num}.png'))
+        original_image = load_image_cached(resource_path('Assets', 'Enemy', 'noliictu', 'Knive', f'{num}.png'))
 
         self.start_pos = pygame.math.Vector2(pos)
         self.player = player
@@ -49,7 +52,7 @@ class RainKnive(pygame.sprite.Sprite):
         super().__init__(groups)
 
         num = random.randint(0, 3)
-        original_image = load_image_cached(join('Assets', 'Enemy', 'noliictu', 'Knive', f'{num}.png'))
+        original_image = load_image_cached(resource_path('Assets', 'Enemy', 'noliictu', 'Knive', f'{num}.png'))
         self.image = original_image
         self.image = pygame.transform.rotate(original_image, -90)
         self.rect = self.image.get_rect(midtop=(random.randint(0, 1900), -50))
@@ -75,7 +78,7 @@ class ArcSwordFollow(pygame.sprite.Sprite):
         super().__init__(groups)
 
         num = random.randint(0, 3)
-        self.image_original = load_image_cached(join('Assets', 'Enemy', 'noliictu', 'projectile', f'{num}.png'))
+        self.image_original = load_image_cached(resource_path('Assets', 'Enemy', 'noliictu', 'projectile', f'{num}.png'))
         self.image = self.image_original.copy()
         self.rect = self.image.get_rect(center=pos)
         self.player = player
@@ -119,7 +122,7 @@ class Noliictu(BossBase):
         if cls._TELEPORT_CACHE is None:
             ult_pos = None
             digit_markers = {}
-            tree = ET.parse(join('data', 'maps', 'noliictu.tmx'))
+            tree = ET.parse(resource_path('data', 'maps', 'noliictu.tmx'))
             root = tree.getroot()
             for group in root.findall('objectgroup'):
                 if group.attrib.get('name') == 'entities':
@@ -148,6 +151,7 @@ class Noliictu(BossBase):
         self.hitwidth = 16
         self.hitheight = 32
         self.hitbox = pygame.Rect(0, 0, self.hitwidth, self.hitheight)
+        self.entity_hitbox = self.hitbox
         self.image = self.animations['Idle'][0]  
         self.rect = self.image.get_rect(center=pos)
         self.hitbox.center = self.rect.center
@@ -196,7 +200,7 @@ class Noliictu(BossBase):
         self.arc_shoot_delay = 0.8  
         self.arc_sword_index_list = []
 
-    def move(self):
+    def move(self, dt=0):
         pass
 
     def spawn_arc_swords(self):

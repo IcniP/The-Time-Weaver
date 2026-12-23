@@ -1,4 +1,7 @@
-from settings import *
+from os.path import join
+import pygame
+
+from settings import load_animation_frames, resource_path
 
 
 class _DummySound:
@@ -10,7 +13,7 @@ class _DummySound:
     def get_num_channels(self): return 0
 
 
-_ASSETS_SOUNDS_DIR = join(dirname(abspath(__file__)), '..', 'Assets', 'Sounds')
+_ASSETS_SOUNDS_DIR = resource_path('Assets', 'Sounds')
 _SFX_BASE_VOLUMES = []
 
 
@@ -76,8 +79,7 @@ class SlashEffect(pygame.sprite.Sprite):
         self.timer = 0
 
     def import_frames(self):
-        path = join('Assets', 'Player', 'slasheffect')
-        return load_animation_frames(path)
+        return load_animation_frames(resource_path('Assets', 'Player', 'slasheffect'))
 
     def update(self, dt):
         self.timer += self.animation_speed * dt
@@ -98,8 +100,7 @@ class FireBlast(pygame.sprite.Sprite):
         self.timer = 0
 
     def import_frames(self):
-        path = join('Assets', 'Enemy', 'Wraith', 'projectile', 'impact')
-        return load_animation_frames(path)
+        return load_animation_frames(resource_path('Assets', 'Enemy', 'Wraith', 'projectile', 'impact'))
 
     def update(self, dt):
         self.timer += self.animation_speed * dt
@@ -121,8 +122,7 @@ class StompDust(pygame.sprite.Sprite):
         self.rect = self.image.get_rect(midbottom=pos)
 
     def import_frames(self):
-        path = join('Assets', 'Enemy', 'Bookie', 'dust')
-        return load_animation_frames(path)
+        return load_animation_frames(resource_path('Assets', 'Enemy', 'Bookie', 'dust'))
 
     def update(self, dt):
         now = pygame.time.get_ticks()

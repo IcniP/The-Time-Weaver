@@ -1,9 +1,10 @@
 import math
 import pygame
-from settings import *
-from entity import Entity
+
 from bossbase import BossBase
-from effects import bookie_hit, bookie_stomp, bookie_die, StompDust
+from effects import StompDust, bookie_die, bookie_hit, bookie_stomp, teleport
+from entity import Entity, resolve_tile_collisions
+from settings import TILE_SIZE, load_animation_frames, resource_path
 
 
 class Cervus(pygame.sprite.Sprite):
@@ -24,7 +25,7 @@ class Cervus(pygame.sprite.Sprite):
 
         self.current_phase = CervusPhase1(pos, groups, player, collision_sprites, max_hp=self.PHASE1_HP)
 
-    def move(self):
+    def move(self, dt=0):
         pass
 
     def update(self, dt):
@@ -192,23 +193,9 @@ class CervusPhase1(BossBase):
         self._sync_rects()
 
     def collision(self, direction, move_x=None):
-        dx = self.direction.x if move_x is None else move_x
-        collided = False
-        for sprite in self.collision_sprites:
-            if sprite.rect.colliderect(self.deer_hitbox):
-                collided = True
-                if direction == 'horizontal':
-                    if dx > 0:
-                        self.deer_hitbox.right = sprite.rect.left
-                    elif dx < 0:
-                        self.deer_hitbox.left = sprite.rect.right
-                elif direction == 'vertical':
-                    if self.direction.y > 0:
-                        self.deer_hitbox.bottom = sprite.rect.top
-                        self.direction.y = 0
-                    elif self.direction.y < 0:
-                        self.deer_hitbox.top = sprite.rect.bottom
-                        self.direction.y = 0
+        collided, _ = resolve_tile_collisions(
+            self.deer_hitbox, self.collision_sprites, self.direction, direction, move_x=move_x
+        )
         self._sync_rects()
         return collided
 
@@ -255,7 +242,7 @@ class CervusPhase2:
         }
 
         self.animations = {
-            k: load_animation_frames(join('Assets', 'Enemy', *v))
+            k: load_animation_frames(resource_path('Assets', 'Enemy', *v))
             for k, v in animation_paths.items()
         }
 
@@ -316,11 +303,77 @@ class MainBody(Entity):
         self.last_hit_time = 0
         self.hit_cooldown = 150
 
+        # Proximity timed explosion attack (punishes camping close to MainBody)
+        self.explosion_origin = pygame.Vector2(arena_center_x, floor_y - 68)
+        self.close_range_radius = 135
+        self.explosion_radius = 190
+        self.close_stay_threshold = 2.5
+        self.charge_duration = 1.6
+        self.blast_visual_duration = 0.35
+        self.explosion_cooldown_duration = 4.0
+
+        self.close_timer = 0.0
+        self.explosion_state = 'idle'  # 'idle' | 'charging' | 'exploding'
+        self.explosion_timer = 0.0
+        self.explosion_cooldown = 0.0
+        self.explosion_hit_applied = False
+
+        # Pre-allocated SRCALPHA surface for the visual ring/blast (no per-frame alloc)
+        diam = self.explosion_radius * 2 + 8
+        self._fx_surface = pygame.Surface((diam, diam), pygame.SRCALPHA)
+        self._fx_center = (diam // 2, diam // 2)
+
     def import_assets(self):
         pass
 
-    def move(self):
+    def move(self, dt=0):
         pass
+
+    def _player_distance_to_origin(self):
+        pbox = self.player.player_hitbox
+        cx = max(pbox.left, min(self.explosion_origin.x, pbox.right))
+        cy = max(pbox.top, min(self.explosion_origin.y, pbox.bottom))
+        return pygame.Vector2(cx, cy).distance_to(self.explosion_origin)
+
+    def _update_proximity_explosion(self, dt):
+        if self.explosion_cooldown > 0:
+            self.explosion_cooldown = max(0.0, self.explosion_cooldown - dt)
+
+        dist = self._player_distance_to_origin()
+
+        if self.explosion_state == 'idle':
+            if dist <= self.close_range_radius and self.explosion_cooldown <= 0:
+                self.close_timer += dt
+                if self.close_timer >= self.close_stay_threshold:
+                    self.explosion_state = 'charging'
+                    self.explosion_timer = 0.0
+                    self.close_timer = 0.0
+                    self.explosion_hit_applied = False
+                    teleport.play()
+            else:
+                self.close_timer = max(0.0, self.close_timer - dt * 1.5)
+
+        elif self.explosion_state == 'charging':
+            self.explosion_timer += dt
+            if self.explosion_timer >= self.charge_duration:
+                self.explosion_state = 'exploding'
+                self.explosion_timer = 0.0
+                bookie_stomp.play()
+                if self.player.game:
+                    self.player.game.shake_timer = 0.35
+                    self.player.game.shake_duration = 0.35
+
+                if not self.explosion_hit_applied and dist <= self.explosion_radius:
+                    if not self.player.invincible:
+                        self.player.take_damage(1)
+                    self.explosion_hit_applied = True
+
+        elif self.explosion_state == 'exploding':
+            self.explosion_timer += dt
+            if self.explosion_timer >= self.blast_visual_duration:
+                self.explosion_state = 'idle'
+                self.explosion_timer = 0.0
+                self.explosion_cooldown = self.explosion_cooldown_duration
 
     def take_damage(self, damage):
         now = pygame.time.get_ticks()
@@ -332,6 +385,59 @@ class MainBody(Entity):
     def update(self, dt):
         self.frame_index = (self.frame_index + self.animation_speed * dt) % len(self.frames)
         self.image = self.frames[int(self.frame_index)]
+        self._update_proximity_explosion(dt)
+
+    def draw(self, surface, offset):
+        if self.explosion_state == 'idle':
+            return
+
+        self._fx_surface.fill((0, 0, 0, 0))
+        cx, cy = self._fx_center
+
+        if self.explosion_state == 'charging':
+            progress = max(0.0, min(1.0, self.explosion_timer / self.charge_duration))
+            # Outer blast danger zone fill (shows exact area player must escape)
+            fill_alpha = int(35 + 65 * progress)
+            pygame.draw.circle(self._fx_surface, (220, 30, 30, fill_alpha), (cx, cy), self.explosion_radius)
+
+            # Expanding inner timer ring reaching the outer boundary at detonation
+            inner_r = max(4, int(self.explosion_radius * progress))
+            pygame.draw.circle(self._fx_surface, (255, 120, 40, 140), (cx, cy), inner_r, 3)
+
+            # Pulsing outer warning ring (flashes faster near detonation)
+            pulse = 0.5 + 0.5 * math.sin(self.explosion_timer * (10 + 18 * progress))
+            ring_color = (255, int(60 + 160 * pulse), 40, 230)
+            ring_width = 3 if progress < 0.75 else 5
+            pygame.draw.circle(self._fx_surface, ring_color, (cx, cy), self.explosion_radius, ring_width)
+
+            # Glowing core on MainBody chest
+            core_r = int(10 + 14 * progress)
+            pygame.draw.circle(self._fx_surface, (255, 220, 160, 210), (cx, cy), core_r)
+
+        elif self.explosion_state == 'exploding':
+            progress = max(0.0, min(1.0, self.explosion_timer / self.blast_visual_duration))
+            fade = 1.0 - progress
+            # Bright blast flash fading out across the exact explosion radius
+            pygame.draw.circle(
+                self._fx_surface,
+                (255, int(180 * fade + 40), int(80 * fade), int(210 * fade)),
+                (cx, cy),
+                self.explosion_radius,
+            )
+            shock_r = max(4, int(self.explosion_radius * (0.65 + 0.35 * progress)))
+            pygame.draw.circle(
+                self._fx_surface,
+                (255, 255, 220, int(255 * fade)),
+                (cx, cy),
+                shock_r,
+                max(1, int(8 * fade)),
+            )
+
+        draw_pos = (
+            int(self.explosion_origin.x + offset.x - cx),
+            int(self.explosion_origin.y + offset.y - cy),
+        )
+        surface.blit(self._fx_surface, draw_pos)
 
 
 class Hand(pygame.sprite.Sprite):

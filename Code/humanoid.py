@@ -1,12 +1,16 @@
-from settings import *
-from effects import *
-from entity import *
+import random
+from os.path import join
+import pygame
+
+from effects import skelly_die, skelly_hit
+from entity import Entity, KnifeDrop, PotionDrop, resolve_tile_collisions
+from settings import TILE_SIZE, load_animation_frames, resource_path
 
 # ========================= Humanoid Class =========================
 class Humanoid(Entity):
     def __init__(self, type, pos, groups, collision_sprites):
         super().__init__(groups)
-        self.groupss = groups
+        self.sprite_groups = groups
         self.type = type
         self.animations = {k: [] for k in ['Idle', 'Move', 'Attack']}
         self.import_assets()
@@ -66,7 +70,7 @@ class Humanoid(Entity):
 
 #-----------------------------------------------Importing thingy-----------------------------------------------
     def import_assets(self):
-        base_path = join(dirname(abspath(__file__)), '..', 'Assets', 'Enemy', 'Skelly', self.type)
+        base_path = resource_path('Assets', 'Enemy', 'Skelly', self.type)
         for action in self.animations:
             full_path = join(base_path, action)
             self.animations[action] = self.import_folder(full_path)
@@ -111,12 +115,12 @@ class Humanoid(Entity):
 
         if random.randint(1, 100) <= 40:
             if random.randint(1, 100) <= 50:
-                KnifeDrop(self.rect.center, self.groupss, self.player_ref)
+                KnifeDrop(self.rect.center, self.sprite_groups, self.player_ref)
             else:
-                PotionDrop(self.rect.center, self.groupss, self.player_ref)
+                PotionDrop(self.rect.center, self.sprite_groups, self.player_ref)
 
 #-----------------------------------------------movement thingy-----------------------------------------------
-    def move(self):
+    def move(self, dt=0):
         now = pygame.time.get_ticks()
 
         if not self.wandering or self.type == 'Spear':
@@ -155,111 +159,69 @@ class Humanoid(Entity):
                 self.right_bound = rect.right
                 self.zone = rect
     
+    def _melee_behavior(self, detect_top_offset, detect_height):
+        if not hasattr(self, 'player_ref'):
+            self.move()
+            return
+
+        player = self.player_ref
+
+        if not self.zone or not self.zone.colliderect(player.player_hitbox):
+            self.attack_ready = False
+            self.move()
+            return
+
+        px, py = player.player_hitbox.center
+        ex, ey = self.entity_hitbox.center
+
+        self.facing_right = px > ex
+        attack_hitbox = pygame.Rect(
+            ex if self.facing_right else ex - 64,
+            ey - detect_top_offset,
+            64,
+            detect_height,
+        )
+
+        if attack_hitbox.collidepoint(px, py):
+            dx = px - ex
+            self.direction.x = 1 if dx > 5 else -1 if dx < -5 else 0
+
+            current_time = pygame.time.get_ticks()
+            distance_x = abs(px - ex)
+
+            if distance_x > TILE_SIZE:
+                self.attack_ready = False
+                self.direction.x = 1 if px > ex else -1
+            else:
+                self.direction.x = 0
+
+                if self.attacking or current_time - self.last_attack_time <= self.attack_cd:
+                    return
+
+                if not self.attack_ready:
+                    self.attack_started_time = current_time
+                    self.attack_ready = True
+                    self.state = 'idle'
+                    self.frame_index = 0
+                    return
+
+                # Delay passed? Then actually attack
+                if self.attack_ready and current_time - self.attack_started_time >= self.attack_windup:
+                    self.attacking = True
+                    self.attack_ready = False
+                    self.damage_applied = False
+                    self.state = 'attack'
+                    self.frame_index = 0
+                    self.last_attack_time = current_time
+        else:
+            self.attack_ready = False
+            self.move()
+
     def sword_behavior(self):
-        if not hasattr(self, 'player_ref'):
-            self.move()
-            return
-        
-        player = self.player_ref
+        self._melee_behavior(detect_top_offset=16, detect_height=32)
 
-        if not self.zone or not self.zone.colliderect(player.player_hitbox):
-            self.attack_ready = False
-            self.move()
-            return
-
-        px, py = player.player_hitbox.center
-        ex, ey = self.entity_hitbox.center
-
-        self.facing_right = px > ex
-        attack_hitbox = pygame.Rect(ex if self.facing_right else ex - 64, ey - 16, 64, 32)
-
-        if attack_hitbox.collidepoint(px, py):
-            dx = px - ex
-            self.direction.x = 1 if dx > 5 else -1 if dx < -5 else 0
-        
-            current_time = pygame.time.get_ticks()
-            distance_x = abs(px - ex)
-
-            if distance_x > TILE_SIZE:
-                self.attack_ready = False
-                self.direction.x = 1 if px > ex else -1
-            else:
-                self.direction.x = 0
-
-                if self.attacking or current_time - self.last_attack_time <= self.attack_cd:
-                    return
-                
-                if not self.attack_ready:
-                    self.attack_started_time = current_time
-                    self.attack_ready = True
-                    self.state = 'idle'
-                    self.frame_index = 0
-                    return
-
-                # Delay passed? Then actually attack
-                if self.attack_ready and current_time - self.attack_started_time >= self.attack_windup:
-                    self.attacking = True
-                    self.attack_ready = False
-                    self.damage_applied = False
-                    self.state = 'attack'
-                    self.frame_index = 0
-                    self.last_attack_time = current_time
-        else:
-            self.attack_ready = False
-            self.move()
-    
     def axe_behavior(self):
-        if not hasattr(self, 'player_ref'):
-            self.move()
-            return
-        
-        player = self.player_ref
-
-        if not self.zone or not self.zone.colliderect(player.player_hitbox):
-            self.attack_ready = False
-            self.move()
-            return
-
-        px, py = player.player_hitbox.center
-        ex, ey = self.entity_hitbox.center
-
-        self.facing_right = px > ex
-        attack_hitbox = pygame.Rect(ex if self.facing_right else ex - 64, ey - 48, 64, 64)
-
-        if attack_hitbox.collidepoint(px, py):
-            dx = px - ex
-            self.direction.x = 1 if dx > 5 else -1 if dx < -5 else 0
-        
-            current_time = pygame.time.get_ticks()
-            distance_x = abs(px - ex)
-
-            if distance_x > TILE_SIZE:
-                self.attack_ready = False
-                self.direction.x = 1 if px > ex else -1
-            else:
-                self.direction.x = 0
-
-                if self.attacking or current_time - self.last_attack_time <= self.attack_cd:
-                    return
-                    
-                if not self.attack_ready:
-                    self.attack_started_time = current_time
-                    self.attack_ready = True
-                    self.state = 'idle'
-                    self.frame_index = 0
-                    return
-
-                # Delay passed? Then actually attack
-                if self.attack_ready and current_time - self.attack_started_time >= self.attack_windup:
-                    self.attacking = True
-                    self.attack_ready = False
-                    self.damage_applied = False
-                    self.state = 'attack'
-                    self.frame_index = 0
-                    self.last_attack_time = current_time
-        else:
-            self.attack_ready = False
-            self.move()
+        self._melee_behavior(detect_top_offset=48, detect_height=64)
 
     def spear_behavior(self, dt):
         if not hasattr(self, 'player_ref'):
@@ -362,21 +324,9 @@ class Humanoid(Entity):
         self.rect.center = self.entity_hitbox.center
 
     def collision(self, direction, move_x=None):
-        dx = self.direction.x if move_x is None else move_x
-        collided = False
-        for sprite in self.collision_sprites:
-            if sprite.rect.colliderect(self.entity_hitbox):
-                collided = True
-                if direction == 'horizontal':
-                    if dx > 0: self.entity_hitbox.right = sprite.rect.left
-                    elif dx < 0: self.entity_hitbox.left = sprite.rect.right
-                elif direction == 'vertical':
-                    if self.direction.y > 0:
-                        self.entity_hitbox.bottom = sprite.rect.top
-                        self.direction.y = 0
-                    elif self.direction.y < 0:
-                        self.entity_hitbox.top = sprite.rect.bottom
-                        self.direction.y = 0
+        collided, _ = resolve_tile_collisions(
+            self.entity_hitbox, self.collision_sprites, self.direction, direction, move_x=move_x
+        )
         self.rect.center = self.entity_hitbox.center
         return collided
 

@@ -22,20 +22,26 @@ This game offers challange to those who want to try it.
 
 ## How To Run
 
-1. Install pygame ce
+1. Install dependencies:
 ```bash
-pip install pygame-ce
+pip install -r requirements.txt
 ```
-   
-2. Install Pytmx(Tiled map loader for python/pygame)
+*(Or manually: `pip install pygame-ce PyTMX`)*
+
+2. Run the game (works from either the project root or the `Code/` directory):
 ```bash
-pip install PyTMX
+python Code/main.py
 ```
 
-3. Run the game
-```bash
-python main.py
-```
+## Controls
+* **A / D**: Move left / right
+* **Space**: Jump
+* **Left Shift**: Dash (with i-frames)
+* **Left Click**: Melee attack (2-hit combo)
+* **Right Click**: Throw knife
+* **Q**: Use healing potion
+* **E**: Activate checkpoint (restores HP, stamina, knives, and potions)
+* **ESC**: Pause / Resume menu
 
 ## Class Diagram
 ![lLbVZzku4N_tf_3R-L07Q84-ve9BxYvjKEHGTDjdOYoEBTvIf40ExNNQVlUQeZWYjO8s3cwRXopr8pb_XZE_eUGVFO6ZqEcDVrIc1mVTjj7W_NiYfmw1y5DZpOFwWji_RZR3pFOlqE7stvljxT-RhMySeXaV6csRnt7iWZ7AdCOdq5hutYb2dzTQhPLNripmNiCLtVZGGJ-DX6z0enm1ZMV](https://github.com/user-attachments/assets/fcea5235-6d1b-4b43-9e5a-dde0350bb692)

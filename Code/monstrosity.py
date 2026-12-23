@@ -1,12 +1,16 @@
-from settings import *
-from entity import *
-from effects import *
+import random
+from os.path import join
+import pygame
+
+from effects import StompDust, bookie_die, bookie_hit, bookie_stomp
+from entity import Entity, KnifeDrop, resolve_tile_collisions
+from settings import TILE_SIZE, load_image_cached, resource_path
 
 class Monstrosity(Entity):
     def __init__(self, pos, groups, collision_sprites, player):
         super().__init__(groups)
         self.player_ref = player
-        self.groupss = groups
+        self.sprite_groups = groups
         self.animations = {}
         self.state = 'idle'
         self.frame_index = 0
@@ -42,10 +46,10 @@ class Monstrosity(Entity):
 
 #-----------------------------------------------Importing thingy-----------------------------------------------
     def import_assets(self):
-        base_path = join(dirname(abspath(__file__)), '..', 'Assets', 'Enemy', 'Bookie')
-        self.animations['Idle'] = pygame.image.load(join(base_path, 'idle.png')).convert_alpha()
-        self.animations['Jump'] = pygame.image.load(join(base_path, 'jump.png')).convert_alpha()
-        self.animations['Fall'] = pygame.image.load(join(base_path, 'fall.png')).convert_alpha()
+        base_path = resource_path('Assets', 'Enemy', 'Bookie')
+        self.animations['Idle'] = load_image_cached(join(base_path, 'idle.png'))
+        self.animations['Jump'] = load_image_cached(join(base_path, 'jump.png'))
+        self.animations['Fall'] = load_image_cached(join(base_path, 'fall.png'))
         
 #-----------------------------------------------World interaction thingy-----------------------------------------------
     def add_gravity(self, dt):
@@ -59,23 +63,15 @@ class Monstrosity(Entity):
         self.rect.center = self.entity_hitbox.center
 
     def collision(self, direction):
-        for sprite in self.collision_sprites:
-            if sprite.rect.colliderect(self.entity_hitbox):
-                if direction == 'horizontal':
-                    if self.direction.x > 0: self.entity_hitbox.right = sprite.rect.left
-                    elif self.direction.x < 0: self.entity_hitbox.left = sprite.rect.right
-                elif direction == 'vertical':
-                    if self.direction.y > 0:
-                        self.entity_hitbox.bottom = sprite.rect.top
-                        self.direction.y = 0
-                        self.direction.x = 0 #make bookie stay after fall n not sliding
-                        self.handle_impact()
-                    elif self.direction.y < 0:
-                        self.entity_hitbox.top = sprite.rect.bottom
-                        self.direction.y = 0
+        _, landed = resolve_tile_collisions(
+            self.entity_hitbox, self.collision_sprites, self.direction, direction
+        )
+        if landed:
+            self.direction.x = 0  # make bookie stay after fall n not sliding
+            self.handle_impact()
         self.rect.center = self.entity_hitbox.center
 
-    def move(self, dt):
+    def move(self, dt=0):
         now = pygame.time.get_ticks()
         px, py = self.player_ref.player_hitbox.center
         ex, ey = self.entity_hitbox.center
@@ -98,7 +94,7 @@ class Monstrosity(Entity):
         self.has_impacted = True
         self.state = 'idle'
         dust_pos = self.entity_hitbox.midbottom
-        StompDust(dust_pos, self.groups())
+        StompDust(dust_pos, self.sprite_groups)
         bookie_stomp.play()
 
         # Left stomp area
@@ -151,7 +147,7 @@ class Monstrosity(Entity):
         self.attacking = False
 
         if random.randint(1, 100) <= 40:
-            KnifeDrop(self.rect.center, self.groupss, self.player_ref)
+            KnifeDrop(self.rect.center, self.sprite_groups, self.player_ref)
 
 #-----------------------------------------------Animation thingy-----------------------------------------------
     def get_animation_key(self):

@@ -1,6 +1,8 @@
-from settings import *
-from save_system import SaveManager
+import pygame
+
 from effects import set_sfx_volume
+from save_system import SaveManager
+from settings import FRAMERATE, WINDOW_HEIGHT, WINDOW_WIDTH, load_image_cached, resource_path
 
 class MainMenuManager:
     def __init__(self, screen, game):
@@ -8,18 +10,18 @@ class MainMenuManager:
         self.game = game  # reference ke Game instance
         self.volume = 0.5
 
-        self.lvl4_music = pygame.mixer.Sound('Assets/ost/pollux.mp3')
-        self.lobby_music = pygame.mixer.Sound('Assets/ost/lobby.mp3')
-        self.level_music = pygame.mixer.Sound('Assets/ost/normlevel.mp3')
+        self.lvl4_music = pygame.mixer.Sound(resource_path('Assets', 'ost', 'pollux.mp3'))
+        self.lobby_music = pygame.mixer.Sound(resource_path('Assets', 'ost', 'lobby.mp3'))
+        self.level_music = pygame.mixer.Sound(resource_path('Assets', 'ost', 'normlevel.mp3'))
         self.current_track = None
         self.set_all_volume(self.volume)
 
-        raw_lobby = load_image_cached('Assets/lobby/1.png')
+        raw_lobby = load_image_cached(resource_path('Assets', 'lobby', '1.png'))
         scale_h = WINDOW_HEIGHT
         scale_w = max(1, int(raw_lobby.get_width() * (scale_h / raw_lobby.get_height())))
         self.lobbybg = pygame.transform.smoothscale(raw_lobby, (scale_w, scale_h))
         self.lobbybg_rect = self.lobbybg.get_rect(center=(WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2))
-        self.button_font = pygame.font.Font('Assets/Fonts/m5x7.ttf', 40)
+        self.button_font = pygame.font.Font(resource_path('Assets', 'Fonts', 'm5x7.ttf'), 40)
 
         self.start_button = self.create_button("Start", (WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2 + 30))
         self.load_button = self.create_button("Load", (WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2 + 60))
@@ -75,7 +77,7 @@ class MainMenuManager:
 
     def save_menu(self):
         pygame.event.clear()
-        font = pygame.font.Font('Assets/Fonts/m5x7.ttf', 28)
+        font = pygame.font.Font(resource_path('Assets', 'Fonts', 'm5x7.ttf'), 28)
         back_btn = self.create_button("Back", (WINDOW_WIDTH // 2, WINDOW_HEIGHT - 55))
         slots = [1, 2, 3]
         existing = {slot: meta for slot, meta in SaveManager.list_saves()}
@@ -126,7 +128,7 @@ class MainMenuManager:
 
     def load_menu(self):
         pygame.event.clear()
-        font = pygame.font.Font('Assets/Fonts/m5x7.ttf', 28)
+        font = pygame.font.Font(resource_path('Assets', 'Fonts', 'm5x7.ttf'), 28)
         back_btn = self.create_button("Back", (WINDOW_WIDTH // 2, WINDOW_HEIGHT - 55))
         saves = SaveManager.list_saves()
 
@@ -177,7 +179,7 @@ class MainMenuManager:
             self.game.clock.tick(FRAMERATE)
 
     def flash_text(self, text: str, seconds: float = 2):
-        font = pygame.font.Font('Assets/Fonts/m5x7.ttf', 40)
+        font = pygame.font.Font(resource_path('Assets', 'Fonts', 'm5x7.ttf'), 40)
         surf = font.render(text, True, 'white')
         rect = surf.get_rect(center=(WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2))
 
@@ -194,7 +196,7 @@ class MainMenuManager:
             self.game.clock.tick(FRAMERATE)
 
     def main_menu(self):
-        title_font = pygame.font.Font('Assets/Fonts/m5x7.ttf', 100)
+        title_font = pygame.font.Font(resource_path('Assets', 'Fonts', 'm5x7.ttf'), 100)
         title_surface = title_font.render('The Time Weaver', True, 'White')
 
         # Play lobby music kalau belum aktif
@@ -290,7 +292,7 @@ class MainMenuManager:
         set_sfx_volume(clamped)
 
     def settings_menu(self):
-        label_font = pygame.font.Font('Assets/Fonts/m5x7.ttf', 32)
+        label_font = pygame.font.Font(resource_path('Assets', 'Fonts', 'm5x7.ttf'), 32)
         while self.game.running:
             mouse_pos = pygame.mouse.get_pos()
 
@@ -331,7 +333,7 @@ class Transition:
         self.next_state = None
         self.fade_surf = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT))
         self.fade_surf.fill((0, 0, 0))
-        self.font = pygame.font.Font('Assets/Fonts/m5x7.ttf', 80)
+        self.font = pygame.font.Font(resource_path('Assets', 'Fonts', 'm5x7.ttf'), 80)
         self.died_text = self.font.render("YOU DIED", True, 'Red')
         self.died_rect = self.died_text.get_rect(center=(WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2))
     

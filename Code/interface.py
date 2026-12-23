@@ -1,19 +1,22 @@
-from settings import *
+from os.path import join
+import pygame
+
+from settings import load_image_cached, resource_path
 
 class UserInterface:
     def __init__(self, surface):
         self.display = surface
         
-        self.health_bars = self.load_frames('Assets/ui/hp_bar')
-        self.stamina_bars = self.load_frames('Assets/ui/stamina_bar')
-        self.knives = self.load_frames('Assets/ui/knives')
-        self.potions = self.load_frames_potion('Assets/ui/potions')
+        self.health_bars = self.load_frames(resource_path('Assets', 'ui', 'hp_bar'))
+        self.stamina_bars = self.load_frames(resource_path('Assets', 'ui', 'stamina_bar'))
+        self.knives = self.load_frames(resource_path('Assets', 'ui', 'knives'))
+        self.potions = self.load_frames_potion(resource_path('Assets', 'ui', 'potions'))
     
     def load_frames(self, folder_path):
         frames = []
         for i in range(5):
             path = join(folder_path, f'{i}.png')
-            image = pygame.transform.scale2x(pygame.image.load(path).convert_alpha()) #uiny di 2x
+            image = pygame.transform.scale2x(load_image_cached(path)) #uiny di 2x
             frames.append(image)
         return frames
     
@@ -21,7 +24,7 @@ class UserInterface:
         frames = []
         for i in range(3):
             path = join(folder_path, f'{i}.png')
-            image = pygame.transform.scale2x(pygame.image.load(path).convert_alpha())
+            image = pygame.transform.scale2x(load_image_cached(path))
             frames.append(image)
         return frames
 
@@ -72,7 +75,7 @@ class BossHealthBar:
         self.health_change_speed = max(0.05, self.max_health / 500)
         self.pos = pos  # (x, y)
         self.name = name
-        self.font = pygame.font.Font('Assets/Fonts/m5x7.ttf', 20)
+        self.font = pygame.font.Font(resource_path('Assets', 'Fonts', 'm5x7.ttf'), 20)
         self.text_surface = self.font.render(self.name, True, (255, 255, 255))
         self.text_rect = self.text_surface.get_rect(
             midbottom=(self.pos[0] + self.health_bar_length // 2, self.pos[1] - 5)

@@ -1,9 +1,10 @@
 import json
 import os
+from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 class SaveManager:
-    SAVE_DIR = "saves"
+    SAVE_DIR = str(Path(__file__).resolve().parent.parent / "saves")
     FILE_TEMPLATE = "slot{slot}.json"
 
     # ────────────────────── helpers ──────────────────────

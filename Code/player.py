@@ -1,8 +1,11 @@
-from settings import *
-from entity import *
-from effects import *
+import math
+from os.path import join
+import pygame
+
+from effects import SlashEffect, heal, hurt, swing, throw
+from entity import Entity, resolve_tile_collisions
 from noliictu import Noliictu
-from bossbase import BossBase
+from settings import load_animation_frames, load_image_cached, resource_path
 
 class Player(Entity):
     def __init__(self, pos, groups, collision_sprites, camera_group):
@@ -19,7 +22,7 @@ class Player(Entity):
         self.draw_layer = 1
         self.rect = self.image.get_rect(midbottom=pos)
         self.collision_sprites = collision_sprites
-        self.groupss = groups
+        self.sprite_groups = groups
         self.camera_group = camera_group
         self.game = None
 
@@ -70,8 +73,8 @@ class Player(Entity):
         self.last_attack_time = 0
 
         #throwing knife attack----------
-        self.throw_hand = self.import_folder('Assets/Player/Throw/hand')
-        self.throw_body = self.import_folder('Assets/Player/Throw/base')
+        self.throw_hand = self.import_folder(resource_path('Assets', 'Player', 'throw', 'hand'))
+        self.throw_body = self.import_folder(resource_path('Assets', 'Player', 'throw', 'base'))
         self.throw_frame_index = 0
         self.throwing = False
         self.throw_direction = pygame.Vector2(1, 0)
@@ -99,7 +102,7 @@ class Player(Entity):
         return self.__stamina
 #-----------------------------------------------Importing thingy-----------------------------------------------
     def import_assets(self):
-        base_path = join(dirname(abspath(__file__)), '..', 'Assets', 'Player')
+        base_path = resource_path('Assets', 'Player')
         for action in self.animations:
             full_path = join(base_path, action)
             self.animations[action] = self.import_folder(full_path)
@@ -160,7 +163,7 @@ class Player(Entity):
         if self.on_ground():
             self.air_dash = False
 
-    def move(self, dt):
+    def move(self, dt=0):
         keys = pygame.key.get_pressed()
         mouse_pressed = pygame.mouse.get_pressed()
 
@@ -213,17 +216,17 @@ class Player(Entity):
         swing.play()
 
         hitbox = self.attack_hitbox()
-        for enemy in self.groupss:
-            if isinstance(enemy, (Entity)) and enemy is not self:
+        for enemy in self.sprite_groups:
+            if isinstance(enemy, Entity) and enemy is not self:
                 if getattr(enemy, 'death_time', 0) != 0:
                     continue
-                target_hitbox = getattr(enemy, 'entity_hitbox', getattr(enemy, 'hitbox', None))
+                target_hitbox = enemy.get_hitbox()
                 if target_hitbox and hitbox.colliderect(target_hitbox):
                     damage = 100 if isinstance(enemy, Noliictu) else 1
                     enemy.take_damage(damage)
 
                     effect_pos = target_hitbox.center
-                    SlashEffect(effect_pos, self.groupss)
+                    SlashEffect(effect_pos, self.sprite_groups)
                     
                     if self.game:
                         self.game.shake_timer = 0.2  # shake for 0.2 seconds
@@ -280,9 +283,9 @@ class Player(Entity):
 
                 world_mouse = self.rect.center + (mouse_pos - player_screen_pos)
 
-                enemies = [s for s in self.groupss if isinstance(s, (Entity)) and s is not self]
+                enemies = [s for s in self.sprite_groups if isinstance(s, Entity) and s is not self]
                 throw.play()
-                PlayerKnife(self.rect.center, world_mouse, self.groupss, enemies)
+                PlayerKnife(self.rect.center, world_mouse, self.sprite_groups, enemies)
                 self.knives -= 1
 
     def use_potion(self):
@@ -327,20 +330,11 @@ class Player(Entity):
         self.rect.center = self.player_hitbox.center
 
     def collision(self, direction, move_x=None):
-        dx = self.direction.x if move_x is None else move_x
-        for sprite in self.collision_sprites:
-            if sprite.rect.colliderect(self.player_hitbox):
-                if direction == 'horizontal':
-                    if dx > 0: self.player_hitbox.right = sprite.rect.left
-                    elif dx < 0: self.player_hitbox.left = sprite.rect.right
-                elif direction == 'vertical':
-                    if self.direction.y > 0:
-                        self.player_hitbox.bottom = sprite.rect.top
-                        self.direction.y = 0
-                        self.jumping = False
-                    elif self.direction.y < 0:
-                        self.player_hitbox.top = sprite.rect.bottom
-                        self.direction.y = 0
+        _, landed = resolve_tile_collisions(
+            self.player_hitbox, self.collision_sprites, self.direction, direction, move_x=move_x
+        )
+        if landed:
+            self.jumping = False
         self.rect.center = self.player_hitbox.center
 
     def on_ground(self):
@@ -465,7 +459,7 @@ class Player(Entity):
 class PlayerKnife(pygame.sprite.Sprite):
     def __init__(self, pos, target_pos, groups, enemies):
         super().__init__(groups)
-        self.image_original = load_image_cached(join('Assets', 'Player', 'Throw', 'knife', '0.png'))
+        self.image_original = load_image_cached(resource_path('Assets', 'Player', 'throw', 'knife', '0.png'))
 
         self.start_pos = pygame.Vector2(pos)
         direction_vector = pygame.Vector2(target_pos) - self.start_pos
@@ -494,7 +488,7 @@ class PlayerKnife(pygame.sprite.Sprite):
         for enemy in self.enemies:
             if not enemy.alive() or getattr(enemy, 'death_time', 0) != 0:
                 continue
-            target_hitbox = getattr(enemy, 'entity_hitbox', getattr(enemy, 'hitbox', None))
+            target_hitbox = enemy.get_hitbox()
             if target_hitbox and self.rect.colliderect(target_hitbox):
                 if isinstance(enemy, Noliictu):
                     enemy.take_damage(100)

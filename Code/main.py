@@ -1,19 +1,20 @@
-from settings import *
-from player import Player
-from humanoid import Humanoid
-from monstrosity import Monstrosity
-from fly import Fly
-from entity import AllSprites, Sprite
-from interface import *
+import random
+import sys
+import pygame
+from pytmx.util_pygame import load_pygame
+
 from cervus import Cervus
-import xml.etree.ElementTree as ET
-from pathlib import Path
-from mainmenu import MainMenuManager, Transition
-from noliictu import Noliictu
-from save_system import SaveManager
-
-
 from effects import heal, sword_rain
+from entity import AllSprites, Sprite
+from fly import Fly
+from humanoid import Humanoid
+from interface import BossHealthBar, UserInterface
+from mainmenu import MainMenuManager, Transition
+from monstrosity import Monstrosity
+from noliictu import Noliictu
+from player import Player
+from save_system import SaveManager
+from settings import FRAMERATE, TILE_SIZE, WINDOW_HEIGHT, WINDOW_WIDTH, load_image_cached, resource_path
 
 
 def wrap_text(text, font, max_width):
@@ -37,7 +38,7 @@ def wrap_text(text, font, max_width):
 
 def noliictu_intro_dialogue(game, noliictu):
     game.paused = True
-    font = pygame.font.Font('Assets/Fonts/m5x7.ttf', 18)
+    font = pygame.font.Font(resource_path('Assets', 'Fonts', 'm5x7.ttf'), 18)
     max_width = WINDOW_WIDTH - 60  # untuk wrap text
 
     dialog_lines = [
@@ -167,27 +168,13 @@ class Game:
         self.pending_noliictu_intro = False
         self.notice_text = ""
         self.notice_until = 0
-        self.notice_font = pygame.font.Font('Assets/Fonts/m5x7.ttf', 24)
+        self.notice_font = pygame.font.Font(resource_path('Assets', 'Fonts', 'm5x7.ttf'), 24)
 
     def set_checkpoint(self, chk:str):
         if chk not in self.level_map:
             chk = '1-0'
         self.level = chk
         self.mapz  = self.level_map[chk]
-
-    def fix_tmx_tileset(self, map_folder, tileset_folder):
-        map_folder = Path(map_folder)
-        tileset_folder = Path(tileset_folder)
-        for tmx_file in map_folder.glob('*.tmx'):
-            tree = ET.parse(tmx_file)
-            root = tree.getroot()
-            for tileset in root.findall('tileset'):
-                image = tileset.find('image')
-                if image is not None:
-                    filename = Path(image.attrib['source']).name
-                    correct_path = tileset_folder / filename
-                    image.attrib['source'] = str(correct_path.as_posix())
-            tree.write(tmx_file, encoding='utf-8', xml_declaration=True)
 
     def reset_player_state(self, restore_stats=False):
         self.player.dead = False
@@ -222,7 +209,7 @@ class Game:
         self.map1()
     #method untuk load map ny------------------------------
     def map1(self):
-        map = load_pygame(join('data', 'maps', self.mapz))
+        map = load_pygame(resource_path('data', 'maps', self.mapz))
         self.map_w = map.width * TILE_SIZE
         self.map_h = map.height * TILE_SIZE
 
@@ -465,17 +452,17 @@ class Game:
     def update_background_assets(self):
         folder_name = self.bg_folder_map.get(self.level.split('-')[0], 'outdoor')
 
-        self.map = load_image_cached(f'Assets/Bg/{folder_name}/0.png')
+        self.map = load_image_cached(resource_path('Assets', 'Bg', folder_name, '0.png'))
         self.map_scaled = pygame.transform.scale(self.map, (WINDOW_WIDTH, WINDOW_HEIGHT))
 
         self.parallax_layers = [
-            (load_image_cached(f'Assets/Bg/{folder_name}/1.png'), 0.2),
-            (load_image_cached(f'Assets/Bg/{folder_name}/2.png'), 0.3),
-            (load_image_cached(f'Assets/Bg/{folder_name}/3.png'), 0.4),
-            (load_image_cached(f'Assets/Bg/{folder_name}/4.png'), 0.5),
+            (load_image_cached(resource_path('Assets', 'Bg', folder_name, '1.png')), 0.2),
+            (load_image_cached(resource_path('Assets', 'Bg', folder_name, '2.png')), 0.3),
+            (load_image_cached(resource_path('Assets', 'Bg', folder_name, '3.png')), 0.4),
+            (load_image_cached(resource_path('Assets', 'Bg', folder_name, '4.png')), 0.5),
         ]
 
-        self.branches_above = load_image_cached(f'Assets/Bg/{folder_name}/5.png')
+        self.branches_above = load_image_cached(resource_path('Assets', 'Bg', folder_name, '5.png'))
 
     #method run utama gameny-----------------------------------------
     def run(self):
@@ -537,8 +524,7 @@ class Game:
 
                     # ngecek collision spike sama Humanoid(skellies) & Monstrosity(Bookie)
                     for enemy in list(self.hazard_enemies):
-                        hitbox = getattr(enemy, 'entity_hitbox', getattr(enemy, 'hitbox', enemy.rect))
-                        if spike.rect.colliderect(hitbox):
+                        if hasattr(enemy, 'get_hitbox') and spike.rect.colliderect(enemy.get_hitbox()):
                             enemy.die(instant=True)
 
                 if self.player.player_hitbox.top > self.map_h:

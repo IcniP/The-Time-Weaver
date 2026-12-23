@@ -1,6 +1,10 @@
-from settings import *
-from entity import *
-from effects import *
+import math
+from os.path import join
+import pygame
+
+from effects import FireBlast, wraith_attack, wraith_hit
+from entity import Entity
+from settings import TILE_SIZE, WINDOW_HEIGHT, WINDOW_WIDTH, load_animation_frames, load_image_cached, resource_path
 
 class Fly(Entity):
     def __init__(self, pos, groups, collision_sprites, player, range_rect = None):
@@ -38,20 +42,13 @@ class Fly(Entity):
         self.death_duration = 400
     
     def import_assets(self):
-        base_path = join(dirname(abspath(__file__)), '..', 'Assets', 'Enemy', 'Wraith')
+        base_path = resource_path('Assets', 'Enemy', 'Wraith')
         for action in self.animations:
             full_path = join(base_path, action)
             self.animations[action] = self.import_folder(full_path)
 
     def import_folder(self, path):
         return load_animation_frames(path)
-    
-    def get_range_zone(self, pos):
-        for rect in getattr(self, 'player', None).collision_sprites:
-            if hasattr(rect, 'name') and rect.name == 'range':
-                if rect.rect.collidepoint(pos):
-                    return rect.rect
-        return None
 
     def take_damage(self, damage):
         if self.death_time != 0:
@@ -75,7 +72,7 @@ class Fly(Entity):
         self.direction = pygame.math.Vector2(0, 0)
         self.attacking = False
 
-    def move(self, dt):
+    def move(self, dt=0):
         self.rect.x += self.direction.x * self.speed * dt
 
         if self.rect.centerx < self.left_bound:
@@ -148,7 +145,7 @@ class FireBall(pygame.sprite.Sprite):
         self.collision_sprites = collision_sprites
 
         # Base image
-        base_image = load_image_cached(join('Assets', 'Enemy', 'Wraith', 'projectile', '0.png'))
+        base_image = load_image_cached(resource_path('Assets', 'Enemy', 'Wraith', 'projectile', '0.png'))
         self.original_image = base_image
 
         # Direction setup

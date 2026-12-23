@@ -1,5 +1,7 @@
-from settings import *
-from entity import *
+import pygame
+
+from entity import Entity
+from settings import load_animation_frames, resource_path
 
 class BossBase(Entity):
     def __init__(self, pos, groups, player, boss_name, animation_paths):
@@ -25,7 +27,7 @@ class BossBase(Entity):
 
     def import_assets(self, animation_paths):
         for key, relative_path in animation_paths.items():
-            base_path = join('Assets', 'Enemy', *relative_path)
+            base_path = resource_path('Assets', 'Enemy', *relative_path)
             self.animations[key] = self.import_folder(base_path)
 
     def import_folder(self, path):
@@ -68,18 +70,5 @@ class BossBase(Entity):
         print(f"{self.boss_name} has been defeated!")
         self.kill()
 
-    def check_collision_with_player(self):
-        if not self.alive():
-            return
-
-        if not self.player.attacking:
-            self.is_damaged = False
-            return
-
-        attack_hitbox = self.player.attack_hitbox()
-        if attack_hitbox.width != 0 or attack_hitbox.height != 0:
-            return
-
     def update(self, dt):
         self.animate(dt)
-        self.check_collision_with_player()
