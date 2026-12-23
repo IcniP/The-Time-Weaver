@@ -1,15 +1,18 @@
 from settings import *
 from save_system import SaveManager
+from effects import set_sfx_volume
 
 class MainMenuManager:
     def __init__(self, screen, game):
         self.screen = screen
         self.game = game  # reference ke Game instance
-        self.volume = 0.2
+        self.volume = 0.5
 
         self.lvl4_music = pygame.mixer.Sound('Assets/ost/pollux.mp3')
         self.lobby_music = pygame.mixer.Sound('Assets/ost/lobby.mp3')
         self.level_music = pygame.mixer.Sound('Assets/ost/normlevel.mp3')
+        self.current_track = None
+        self.set_all_volume(self.volume)
 
         self.lobbybg = pygame.image.load('Assets/lobby/1.png').convert_alpha()
 
@@ -39,24 +42,97 @@ class MainMenuManager:
                 return button_name
         return None
     
-    def load_menu(self):
+    def play_lobby_music(self):
+        if self.current_track == 'lobby':
+            return
+        self.level_music.stop()
+        self.lvl4_music.stop()
+        self.lobby_music.stop()
+        self.current_track = 'lobby'
+        self.lobby_music.play(loops=-1)
+
+    def play_level_music(self, level_key):
+        target = 'boss' if level_key == '2-0' else 'level'
+        if self.current_track == target:
+            return
+        self.lobby_music.stop()
+        self.level_music.stop()
+        self.lvl4_music.stop()
+        self.current_track = target
+        if target == 'boss':
+            self.lvl4_music.play(loops=-1)
+        else:
+            self.level_music.play(loops=-1)
+
+    def save_menu(self):
         pygame.event.clear()
-        font = pygame.font.Font('Assets/Fonts/m5x7.ttf', 30)
-        back_btn = self.create_button("Back", (WINDOW_WIDTH // 2, WINDOW_HEIGHT - 80))
+        font = pygame.font.Font('Assets/Fonts/m5x7.ttf', 28)
+        back_btn = self.create_button("Back", (WINDOW_WIDTH // 2, WINDOW_HEIGHT - 55))
+        slots = [1, 2, 3]
+        existing = {slot: meta for slot, meta in SaveManager.list_saves()}
 
         while self.game.running:
-            # refresh
-            saves = SaveManager.list_saves()
             mouse_pos = pygame.mouse.get_pos()
 
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
                     self.game.running = False
+                if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+                    return
+                if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                    for idx, slot in enumerate(slots):
+                        rect = pygame.Rect(WINDOW_WIDTH // 2 - 170, 115 + idx * 46, 340, 40)
+                        if rect.collidepoint(mouse_pos):
+                            SaveManager.save_game(
+                                self.game.player,
+                                checkpoint=self.game.level,
+                                slot=slot,
+                                respawn_data=self.game.respawn_data,
+                            )
+                            self.flash_text(f"Saved to Slot {slot}!", 1.2)
+                            return
+                    if back_btn["rect"].collidepoint(mouse_pos):
+                        return
+
+            self.screen.fill("black")
+            header = font.render("Save to Slot", True, "white")
+            self.screen.blit(header, header.get_rect(center=(WINDOW_WIDTH // 2, 70)))
+
+            for idx, slot in enumerate(slots):
+                rect = pygame.Rect(WINDOW_WIDTH // 2 - 170, 115 + idx * 46, 340, 40)
+                meta = existing.get(slot)
+                if meta:
+                    txt = f"Slot {slot} - Stage {meta['checkpoint']} (HP {meta['hp']})"
+                else:
+                    txt = f"Slot {slot} - Empty"
+                pygame.draw.rect(self.screen, (40, 40, 40), rect)
+                pygame.draw.rect(self.screen, (200, 200, 200), rect, 1)
+                surf = font.render(txt, True, "white")
+                self.screen.blit(surf, surf.get_rect(center=rect.center))
+
+            self.screen.blit(back_btn["surface"], back_btn["rect"])
+            pygame.display.update()
+            self.game.clock.tick(FRAMERATE)
+
+    def load_menu(self):
+        pygame.event.clear()
+        font = pygame.font.Font('Assets/Fonts/m5x7.ttf', 28)
+        back_btn = self.create_button("Back", (WINDOW_WIDTH // 2, WINDOW_HEIGHT - 55))
+        saves = SaveManager.list_saves()
+
+        while self.game.running:
+            mouse_pos = pygame.mouse.get_pos()
+
+            for event in pygame.event.get():
+                if event.type == pygame.QUIT:
+                    self.game.running = False
+                if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+                    return
 
                 if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
                     # klik slot
-                    for idx, (slot, meta) in enumerate(saves):
-                        rect = pygame.Rect(WINDOW_WIDTH//2-140, 180+idx*42, 280, 40)
+                    for idx, (slot, meta) in enumerate(saves[:3]):
+                        rect = pygame.Rect(WINDOW_WIDTH // 2 - 170, 115 + idx * 46, 340, 40)
                         if rect.collidepoint(mouse_pos):
                             self.game.load_game_slot(slot)   # → restore & masuk game
                             return
@@ -67,19 +143,21 @@ class MainMenuManager:
 
             # ──── DRAW ──────────────────────────────────────────────────────
             self.screen.fill("black")
-            self.screen.blit(font.render("Select Save", True, "white"),
-                            (WINDOW_WIDTH//2-90, 120))
+            header = font.render("Select Save", True, "white")
+            self.screen.blit(header, header.get_rect(center=(WINDOW_WIDTH // 2, 70)))
 
-            for idx, (slot, meta) in enumerate(saves):
-                txt = f"Slot {slot} • LV {meta.get('level', '?')} • {meta['checkpoint']}"
+            for idx, (slot, meta) in enumerate(saves[:3]):
+                rect = pygame.Rect(WINDOW_WIDTH // 2 - 170, 115 + idx * 46, 340, 40)
+                txt = f"Slot {slot} - Stage {meta['checkpoint']} (HP {meta['hp']})"
+                pygame.draw.rect(self.screen, (40, 40, 40), rect)
+                pygame.draw.rect(self.screen, (200, 200, 200), rect, 1)
                 surf = font.render(txt, True, "white")
-                rect = surf.get_rect(center=(WINDOW_WIDTH//2, 200+idx*42))
-                self.screen.blit(surf, rect)
+                self.screen.blit(surf, surf.get_rect(center=rect.center))
 
             # kalau belum ada save sama sekali
             if not saves:
                 note = font.render("No save file found", True, "gray")
-                self.screen.blit(note, note.get_rect(center=(WINDOW_WIDTH//2, 240)))
+                self.screen.blit(note, note.get_rect(center=(WINDOW_WIDTH // 2, 180)))
 
             # back button
             self.screen.blit(back_btn["surface"], back_btn["rect"])
@@ -109,8 +187,7 @@ class MainMenuManager:
         title_surface = title_font.render('The Time Weaver', True, 'White')
 
         # Play lobby music kalau belum aktif
-        if not pygame.mixer.get_busy():
-            self.lobby_music.play(loops=-1)
+        self.play_lobby_music()
 
         while not self.game.game_active and self.game.running:
             mouse_pos = pygame.mouse.get_pos()
@@ -126,14 +203,18 @@ class MainMenuManager:
                         "exit": self.exit_button
                     })
                     if action == "start":
+                        self.game.set_checkpoint("1-0")
+                        self.game.respawn_marker = 'Player'
+                        self.game.respawn_data = {
+                            'map_key': '1-0',
+                            'marker_name': 'Player'
+                        }
+                        self.game.noliictu_intro_seen = False
+                        self.game.reset_player_state(restore_stats=True)
                         self.game.reset_game()
+                        self.game.update_background_assets()
                         self.game.game_active = True
-                        self.lobby_music.stop()
-
-                        if self.game.level == '2-0':
-                            self.lvl4_music.play(loops=-1)
-                        elif self.game.level != '2-0':
-                            self.level_music.play(loops=-1)
+                        self.play_level_music(self.game.level)
                     elif action == "load":
                         self.load_menu()   
                     elif action == "settings":
@@ -171,15 +252,11 @@ class MainMenuManager:
                     elif action == "return":
                         self.game.game_active = False
                         self.game.paused = False
-                        self.lvl4_music.stop()
-                        self.lobby_music.play(loops=-1)
+                        self.play_lobby_music()
                     elif action == "settings":
                         self.settings_menu()
                     elif action == "save":
-                        SaveManager.save_game(self.game.player,
-                                            checkpoint=self.game.level,
-                                            slot=1)
-                        self.flash_text("Game Saved!", 2)
+                        self.save_menu()
 
             self.screen.fill('black')
             self.screen.blit(self.resume_button["surface"], self.resume_button["rect"])
@@ -191,16 +268,23 @@ class MainMenuManager:
             self.game.clock.tick(FRAMERATE)
 
     def set_all_volume(self, volume):
-        self.lvl4_music.set_volume(volume)
-        self.lobby_music.set_volume(volume*1.5)
+        clamped = max(0.0, min(1.0, float(volume)))
+        self.volume = clamped
+        self.lvl4_music.set_volume(clamped)
+        self.level_music.set_volume(clamped)
+        self.lobby_music.set_volume(clamped)
+        set_sfx_volume(clamped)
 
     def settings_menu(self):
+        label_font = pygame.font.Font('Assets/Fonts/m5x7.ttf', 32)
         while self.game.running:
             mouse_pos = pygame.mouse.get_pos()
 
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
                     self.game.running = False
+                if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+                    return
                 if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
                     action = self.detect_mouse_collision(mouse_pos, {
                         "volume_up": self.volume_up_button,
@@ -208,20 +292,21 @@ class MainMenuManager:
                         "back": self.back_button
                     })
                     if action == "volume_up":
-                        self.volume = min(1.0, self.volume + 0.1)
-                        self.set_all_volume(self.volume)
+                        self.set_all_volume(round(self.volume + 0.1, 2))
                     elif action == "volume_down":
-                        self.volume = max(0.0, self.volume - 0.1)
-                        self.set_all_volume(self.volume)
+                        self.set_all_volume(round(self.volume - 0.1, 2))
                     elif action == "back":
                         return
 
             self.screen.fill('black')
+            vol_surf = label_font.render(f"Volume: {int(round(self.volume * 100))}%", True, 'White')
+            self.screen.blit(vol_surf, vol_surf.get_rect(center=(WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2 - 105)))
             self.screen.blit(self.volume_up_button["surface"], self.volume_up_button["rect"])
             self.screen.blit(self.volume_down_button["surface"], self.volume_down_button["rect"])
             self.screen.blit(self.back_button["surface"], self.back_button["rect"])
 
             pygame.display.update()
+            self.game.clock.tick(FRAMERATE)
 
 class Transition:
     def __init__(self, duration):

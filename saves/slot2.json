@@ -1,0 +1,15 @@
+{
+  "checkpoint": "3-2",
+  "position": [
+    258,
+    1072
+  ],
+  "hp": 4,
+  "stamina": 4.0,
+  "knives": 4,
+  "potions": 2,
+  "respawn_data": {
+    "map_key": "3-1",
+    "marker_name": "Player_rest"
+  }
+}

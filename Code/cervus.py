@@ -7,9 +7,11 @@ class Cervus(pygame.sprite.Sprite):
     def __init__(self, pos, groups, player, collision_sprites=None):
         super().__init__(groups)
         self.phase = 1
-        self.groups = groups
+        self.sprite_groups = groups
         self.player = player
         self.collision_sprites = collision_sprites
+        self.image = None
+        self.rect = None
 
         self.current_phase = CervusPhase1(pos, groups, player, collision_sprites)
 
@@ -22,7 +24,8 @@ class Cervus(pygame.sprite.Sprite):
             self.next_phase()
 
     def next_phase(self):
-        self.current_phase.kill()
+        if hasattr(self.current_phase, 'kill'):
+            self.current_phase.kill()
 
         if self.phase == 1:
             self.phase = 2
@@ -35,8 +38,11 @@ class Cervus(pygame.sprite.Sprite):
             offset_y = 0  # vertical offset to align near feet
 
             spawn_pos = (player.rect.centerx + offset_x, player.rect.bottom + offset_y)
-            self.current_phase = CervusPhase2(spawn_pos, self.groups, self.player)
+            self.current_phase = CervusPhase2(spawn_pos, self.sprite_groups, self.player)
             self.rect = self.current_phase.main_body.rect  # sync outer cervus sprite to main body
+        elif self.phase == 2:
+            self.phase = 3
+            self.kill()
 
     def __getattr__(self, attr):
         return getattr(self.current_phase, attr)
@@ -133,7 +139,7 @@ class CervusPhase2:
     def __init__(self, pos, groups, player):
         self.hp = 800
         self.player = player
-        self.groups = groups
+        self.sprite_groups = groups
 
         animation_paths = {
             'Idle2': ['cervus', '1st'],
@@ -142,9 +148,10 @@ class CervusPhase2:
             'Handattack2': ['cervus', 'hand', 'a2']
         }
 
-        self.animations = {k: [pygame.image.load(join('Assets', 'Enemy', *v, f)).convert_alpha()
-                               for f in sorted(listdir(join('Assets', 'Enemy', *v)), key=lambda x: int(x.split('.')[0]))]
-                           for k, v in animation_paths.items()}
+        self.animations = {
+            k: load_animation_frames(join('Assets', 'Enemy', *v))
+            for k, v in animation_paths.items()
+        }
 
         self.main_body = MainBody(pos, player, self.animations['Idle2'][0])
         self.left_hand = Hand(pos, player, True, self.main_body, self.animations)
@@ -154,15 +161,18 @@ class CervusPhase2:
         groups.add(self.right_hand)
         groups.add(self.main_body)
 
+    def kill(self):
+        self.main_body.kill()
+        self.left_hand.kill()
+        self.right_hand.kill()
+
     def update(self, dt):
         self.main_body.update(dt)
         self.left_hand.update(dt)
         self.right_hand.update(dt)
 
         if self.main_body.hp <= 0:
-            self.main_body.kill()
-            self.left_hand.kill()
-            self.right_hand.kill()
+            self.kill()
 
 
 class MainBody(pygame.sprite.Sprite):

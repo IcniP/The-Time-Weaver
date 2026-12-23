@@ -28,12 +28,7 @@ class BossBase(Entity):
             self.animations[key] = self.import_folder(base_path)
 
     def import_folder(self, path):
-        images = []
-        for file_name in sorted(listdir(path), key=lambda x: int(x.split('.')[0])):
-            full_path = join(path, file_name)
-            image = pygame.image.load(full_path).convert_alpha()
-            images.append(image)
-        return images
+        return load_animation_frames(path)
 
     def animate(self, dt):
         if self.player.rect.centerx < self.rect.centerx:

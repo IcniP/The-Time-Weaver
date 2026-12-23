@@ -71,8 +71,8 @@ class KnifeDrop(pygame.sprite.Sprite):
             self.frame_index = (self.frame_index + 1) % len(self.frames)
             self.image = self.frames[self.frame_index]
 
-        if self.rect.colliderect(self.player.player_hitbox):
-            self.player.knives += 1
+        if self.rect.colliderect(self.player.player_hitbox) and self.player.knives < self.player.max_knives:
+            self.player.knives = min(self.player.knives + 1, self.player.max_knives)
             self.kill()
 
 class PotionDrop(pygame.sprite.Sprite):
@@ -96,6 +96,6 @@ class PotionDrop(pygame.sprite.Sprite):
             self.frame_index = (self.frame_index + 1) % len(self.frames)
             self.image = self.frames[self.frame_index]
 
-        if self.rect.colliderect(self.player.player_hitbox):
-            self.player.potions += 1
+        if self.rect.colliderect(self.player.player_hitbox) and self.player.potions < self.player.max_potions:
+            self.player.potions = min(self.player.potions + 1, self.player.max_potions)
             self.kill()

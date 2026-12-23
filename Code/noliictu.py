@@ -1,7 +1,7 @@
 import pygame
 from settings import *
 from entity import *
-from player import *
+from effects import sword_rain, teleport
 from bossbase import BossBase
 
 class Knive(pygame.sprite.Sprite):
@@ -15,7 +15,10 @@ class Knive(pygame.sprite.Sprite):
         self.player = player
 
         direction_vector = pygame.math.Vector2(target_pos) - self.start_pos
-        self.direction = direction_vector.normalize()
+        if direction_vector.length() > 0:
+            self.direction = direction_vector.normalize()
+        else:
+            self.direction = pygame.math.Vector2(1, 0)
 
         angle = math.degrees(math.atan2(self.direction.y, self.direction.x))
         self.image = pygame.transform.rotate(original_image, -angle)
@@ -58,7 +61,6 @@ class RainKnive(pygame.sprite.Sprite):
 
     def update(self, dt):
         self.rect.y += self.speed * dt
-        sword_rain.play()
 
         if self.rect.top > 2000:
             self.kill()
@@ -218,6 +220,7 @@ class Noliictu(BossBase):
             if marker.name == 'Ult':
                 teleport_pos = (marker.x, marker.y)
                 self.rect.center = teleport_pos
+                self.hitbox.center = self.rect.center
                 break
             
     def attack(self, dt):
@@ -241,12 +244,10 @@ class Noliictu(BossBase):
             self.attack_cooldown_timer = 0
             self.play_animation('Idle')
 
-    def move():
-        pass
-
     def update(self, dt):
         super().update(dt)
         self.detection_rect.center = self.rect.center
+        self.hitbox.center = self.rect.center
         num = random.randint(1, 9)
 
         if self.dying:
@@ -286,14 +287,18 @@ class Noliictu(BossBase):
             elif self.status == 'Ult':
                 self.ult_timer += dt
                 self.ult_spawn_timer += dt
+                if sword_rain.get_num_channels() == 0:
+                    sword_rain.play()
 
                 if self.ult_spawn_timer >= self.ult_spawn_interval:
                     self.ult_spawn_timer = 0
                     RainKnive([self.ult_knives_group], self.player)
 
                 if self.ult_timer >= self.ult_duration:
+                    sword_rain.stop()
                     self.is_uliting = False
                     self.after_ult_teleport = True
+                    teleport.play()
                     self.play_animation('TeleportOut')
             return
 
@@ -306,14 +311,14 @@ class Noliictu(BossBase):
                     teleport_marker = random.choice(possible_markers)
                     teleport_pos = (teleport_marker.x, teleport_marker.y)
                     self.rect.center = teleport_pos
+                    self.hitbox.center = self.rect.center
                 self.play_animation('TeleportIn')
             elif self.status == 'TeleportIn' and self.frame_index >= len(frames) - 1:
                 self.after_ult_teleport = False
                 self.recovering_after_ult = True
-                self.attack_cooldown_timer = self.attack_cooldown  # supaya bisa langsung menyerang setelah recover
+                self.attack_cooldown_timer = 0
                 self.attacking = False
                 self.play_animation('Idle')
-                self.attack(0)
             return
 
         if self.recovering_after_ult:
@@ -324,7 +329,6 @@ class Noliictu(BossBase):
 
         if self.teleporting:
             frames = self.animations[self.status]
-            teleport.play()
             if self.status == 'TeleportOut' and self.frame_index >= len(frames) - 1:
                 map = load_pygame(join('data', 'maps', 'noliictu.tmx'))
                 for marker in map.get_layer_by_name('entities'):
@@ -347,6 +351,7 @@ class Noliictu(BossBase):
                 self.time_in_rect = 0
 
             if self.time_in_rect >= 2.5 and self.teleport_cooldown <= 0 and not self.is_uliting and not self.after_ult_teleport and not self.recovering_after_ult:
+                teleport.play()
                 self.play_animation('TeleportOut')
                 self.teleporting = True
                 self.attacking = False
@@ -365,10 +370,16 @@ class Noliictu(BossBase):
         self.hitbox.center = self.rect.center
 
     def take_damage(self, amount):
+        if self.dying:
+            return
         self.hp -= amount
-        if self.hp <= 0 and not self.dying:
+        if self.hp <= 0:
             self.hp = 0
             self.dying = True
+            sword_rain.stop()
+            for sword in self.arc_swords:
+                sword.kill()
+            self.arc_swords.clear()
             teleport.play()
             self.play_animation('TeleportOut')
 

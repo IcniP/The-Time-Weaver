@@ -14,7 +14,7 @@ class Monstrosity(Entity):
 
         self.collision_sprites = collision_sprites
         self.direction = pygame.math.Vector2(0, 0)
-        self.gravity = 30
+        self.gravity = 1800
         self.speed = 100
         self.facing_right = True
 
@@ -29,7 +29,7 @@ class Monstrosity(Entity):
         #jump
         self.jump_cd = 2000
         self.last_jump_time = 0
-        self.jump_speed = -11.5
+        self.jump_speed = -690
         self.jump_distance = TILE_SIZE * 5
         self.impact_radius = TILE_SIZE * 2
         self.has_impacted = False
@@ -50,7 +50,7 @@ class Monstrosity(Entity):
 #-----------------------------------------------World interaction thingy-----------------------------------------------
     def add_gravity(self, dt):
         self.direction.y += self.gravity * dt
-        self.entity_hitbox.y += self.direction.y
+        self.entity_hitbox.y += self.direction.y * dt
         self.collision('vertical')
 
         self.entity_hitbox.x += self.direction.x * self.speed * dt
@@ -119,6 +119,8 @@ class Monstrosity(Entity):
             self.player_ref.game.shake_duration = 0.2
     
     def take_damage(self, damage):
+        if self.death_time != 0:
+            return
         self.__hp -= damage
         bookie_hit.play()
 
@@ -127,9 +129,9 @@ class Monstrosity(Entity):
             self.direction.x = 1 if dx > 0 else -1
 
             knockback_speed = 100
-            knockback_upward = -300
+            knockback_upward = -600
             self.direction.x *= knockback_speed / self.speed
-            self.direction.y = knockback_upward / self.gravity
+            self.direction.y = knockback_upward
 
         if self.__hp <= 0:
             bookie_die.play()
@@ -155,14 +157,14 @@ class Monstrosity(Entity):
     def get_animation_key(self):
         if self.direction.y < 0:
             return 'Jump'
-        elif self.direction.y > 1:
+        elif self.direction.y > 60:
             return 'Fall'
         return 'Idle'
 
     def update_state(self):
         if self.direction.y < 0:
             self.state = 'jump'
-        elif self.direction.y > 1:
+        elif self.direction.y > 60:
             self.state = 'fall'
         else:
             self.state = 'idle'

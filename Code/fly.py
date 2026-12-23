@@ -17,7 +17,7 @@ class Fly(Entity):
 
         self.import_assets()
         self.image = self.animations[self.state][self.frame_index]
-        self.rect = self.image.get_rect(midbottom=pos)
+        self.rect = self.image.get_rect(center=pos)
         self.direction = pygame.Vector2(1, 0)
         self.speed = 100
         self.facing_right = True
@@ -44,8 +44,7 @@ class Fly(Entity):
             self.animations[action] = self.import_folder(full_path)
 
     def import_folder(self, path):
-        return [pygame.image.load(join(path, f)).convert_alpha()
-                for f in sorted(listdir(path), key=lambda x: int(x.split('.')[0]))]
+        return load_animation_frames(path)
     
     def get_range_zone(self, pos):
         for rect in getattr(self, 'player', None).collision_sprites:
@@ -55,10 +54,12 @@ class Fly(Entity):
         return None
 
     def take_damage(self, damage):
+        if self.death_time != 0:
+            return
         self.__hp -= damage
 
-        if hasattr(self, 'player_ref'):
-            dx = self.entity_hitbox.centerx - self.player_ref.player_hitbox.centerx
+        if self.player:
+            dx = self.entity_hitbox.centerx - self.player.player_hitbox.centerx
             self.direction.x = 1 if dx > 0 else -1
 
         if self.__hp <= 0:
@@ -87,8 +88,18 @@ class Fly(Entity):
         self.facing_right = self.direction.x < 0
     
     def can_attack(self):
-        if self.range_rect and not self.range_rect.colliderect(self.player.player_hitbox):
+        px, py = self.player.player_hitbox.center
+        wx, wy = self.rect.center
+        if abs(px - wx) > WINDOW_WIDTH // 2 + 24 or abs(py - wy) > WINDOW_HEIGHT // 2 + 24:
             return False
+
+        if self.range_rect:
+            if not self.range_rect.colliderect(self.player.player_hitbox):
+                return False
+        else:
+            dist = pygame.Vector2(wx, wy).distance_to((px, py))
+            if dist > TILE_SIZE * 10:
+                return False
         
         now = pygame.time.get_ticks()
         if now - self.last_attack_time > self.attack_cd:
@@ -148,7 +159,7 @@ class FireBall(pygame.sprite.Sprite):
         # Rotate the image to face direction where playa is
         angle = math.degrees(math.atan2(-self.direction.y, self.direction.x)) + 180
         self.image = pygame.transform.rotate(self.original_image, angle)
-        self.rect = self.image.get_rect()
+        self.rect = self.image.get_rect(center=pos)
 
         self.mask = pygame.mask.from_surface(self.image)
 
@@ -160,7 +171,7 @@ class FireBall(pygame.sprite.Sprite):
     def update(self, dt):
         move = self.direction * self.speed * dt
         self.pos += move
-        self.rect.midleft = self.pos
+        self.rect.center = self.pos
 
         # Range check
         if self.start_pos.distance_to(self.pos) > self.range:

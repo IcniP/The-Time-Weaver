@@ -13,22 +13,25 @@ from noliictu import Noliictu
 from save_system import SaveManager
 
 
+from effects import heal, sword_rain
+
+
 def wrap_text(text, font, max_width):
-    """Membungkus teks panjang agar muat dalam layar."""
-    words = text.split(' ')
+    """Membungkus teks panjang agar muat dalam layar (mendukung newline)."""
     lines = []
-    current_line = ""
-
-    for word in words:
-        test_line = current_line + word + " "
-        if font.size(test_line)[0] <= max_width:
-            current_line = test_line
-        else:
+    for paragraph in text.split('\n'):
+        words = paragraph.split(' ')
+        current_line = ""
+        for word in words:
+            test_line = (current_line + word + " ") if current_line else (word + " ")
+            if font.size(test_line.strip())[0] <= max_width:
+                current_line = test_line
+            else:
+                if current_line:
+                    lines.append(current_line.strip())
+                current_line = word + " "
+        if current_line:
             lines.append(current_line.strip())
-            current_line = word + " "
-
-    if current_line:
-        lines.append(current_line.strip())
     return lines
 
 
@@ -74,12 +77,12 @@ def noliictu_intro_dialogue(game, noliictu):
 
         # DIALOG BOX
         wrapped = wrap_text(dialog_lines[current_line], font, max_width)
-        box_rect = pygame.Rect(20, WINDOW_HEIGHT - 100, WINDOW_WIDTH - 40, 80)
+        line_spacing = 18  # jarak antar baris
+        text_top_margin = 10  # padding dari atas box
+        box_height = max(84, text_top_margin * 2 + len(wrapped) * line_spacing)
+        box_rect = pygame.Rect(20, WINDOW_HEIGHT - box_height - 16, WINDOW_WIDTH - 40, box_height)
         pygame.draw.rect(game.screen, (0, 0, 0), box_rect)
         pygame.draw.rect(game.screen, (255, 255, 255), box_rect, 2)
-
-        line_spacing = 26  # jarak antar baris
-        text_top_margin = 12  # padding dari atas box
 
         for i, line in enumerate(wrapped):
             text_surface = font.render(line, True, 'white')
@@ -126,7 +129,7 @@ class Game:
         }
 
         #background n parallax layers----------------------------------------
-        folder_name = self.bg_folder_map.get(self.level.split('-')[0], 'default')
+        folder_name = self.bg_folder_map.get(self.level.split('-')[0], 'outdoor')
         self.map = pygame.image.load(f'Assets/Bg/{folder_name}/0.png').convert_alpha()
         self.map_scaled = pygame.transform.scale(self.map, (WINDOW_WIDTH, WINDOW_HEIGHT))
 
@@ -170,10 +173,17 @@ class Game:
             'map_key': self.level,
             'marker_name': 'Player'
         }
+        self.noliictu_intro_seen = False
+        self.pending_noliictu_intro = False
+        self.notice_text = ""
+        self.notice_until = 0
+        self.notice_font = pygame.font.Font('Assets/Fonts/m5x7.ttf', 24)
 
     def set_checkpoint(self, chk:str):
-        self.level = chk                          
-        self.mapz  = self.level_map.get(chk, 'test.tmx')
+        if chk not in self.level_map:
+            chk = '1-0'
+        self.level = chk
+        self.mapz  = self.level_map[chk]
 
     def fix_tmx_tileset(self, map_folder, tileset_folder):
         map_folder = Path(map_folder)
@@ -189,11 +199,35 @@ class Game:
                     image.attrib['source'] = str(correct_path.as_posix())
             tree.write(tmx_file, encoding='utf-8', xml_declaration=True)
 
+    def reset_player_state(self, restore_stats=False):
+        self.player.dead = False
+        self.player.direction = pygame.math.Vector2(0, 0)
+        self.player.is_dashing = False
+        self.player.jumping = False
+        self.player.attacking = False
+        self.player.attacking_two = False
+        self.player.attack_locked = False
+        self.player.throwing = False
+        self.player.hand_image = None
+        self.player.invincible = False
+        self.player._potion_pressed = False
+        self.player.state = 'idle'
+        if restore_stats:
+            self.player.set_hp(self.player.max_hp)
+            self.player.set_stamina(self.player.max_stamina)
+            self.player.knives = self.player.max_knives
+            self.player.potions = self.player.max_potions
+
     #reset game when dying / transitioning between levels
     def reset_game(self):
+        sword_rain.stop()
         self.all_sprites.empty()
         self.collision_sprites.empty()
         self.spike_sprites.empty()
+        if hasattr(self, 'noliictu'):
+            del self.noliictu
+        if hasattr(self, 'cervus'):
+            del self.cervus
         self.map1()
     #method untuk load map ny------------------------------
     def map1(self):
@@ -201,37 +235,55 @@ class Game:
         self.map_w = map.width * TILE_SIZE
         self.map_h = map.height * TILE_SIZE
 
-        self.range_rects = [pygame.Rect(obj.x, obj.y, obj.width, obj.height)
-                            for obj in map.get_layer_by_name('range')]
+        try:
+            range_layer = map.get_layer_by_name('range')
+            self.range_rects = [
+                pygame.Rect(obj.x, obj.y, obj.width, obj.height)
+                for obj in range_layer
+                if obj.width > 0 and obj.height > 0
+            ]
+        except ValueError:
+            self.range_rects = []
 
         for x, y, image in map.get_layer_by_name('ground').tiles():
-            Sprite((x * TILE_SIZE, y * TILE_SIZE), image, (self.all_sprites, self.collision_sprites))
+            if image and image.get_bounding_rect().width > 0:
+                Sprite((x * TILE_SIZE, y * TILE_SIZE), image, (self.all_sprites, self.collision_sprites))
 
-        for pit in map.get_layer_by_name('pits'):
-            spike_rect = pygame.Rect(pit.x, pit.y, pit.width, pit.height)
-            spike = pygame.sprite.Sprite(self.spike_sprites)
-            spike.rect = spike_rect
-            spike.image = pygame.Surface((pit.width, pit.height))
+        try:
+            for pit in map.get_layer_by_name('pits'):
+                spike_rect = pygame.Rect(pit.x, pit.y, pit.width, pit.height)
+                spike = pygame.sprite.Sprite(self.spike_sprites)
+                spike.rect = spike_rect
+                spike.image = pygame.Surface((pit.width, pit.height))
+        except ValueError:
+            pass
 
-        for x, y, image in map.get_layer_by_name('spikes').tiles():
-            Sprite((x * TILE_SIZE, y * TILE_SIZE), image, (self.all_sprites, self.spike_sprites))
+        try:
+            for x, y, image in map.get_layer_by_name('spikes').tiles():
+                Sprite((x * TILE_SIZE, y * TILE_SIZE), image, (self.all_sprites, self.spike_sprites))
+        except ValueError:
+            pass
 
-        for x, y, image in map.get_layer_by_name('things').tiles():
-            Sprite((x * TILE_SIZE, y * TILE_SIZE), image, self.all_sprites)
+        try:
+            for x, y, image in map.get_layer_by_name('things').tiles():
+                Sprite((x * TILE_SIZE, y * TILE_SIZE), image, self.all_sprites)
+        except ValueError:
+            pass
 
         self.transition_zones = {}
         self.patrol_zones = []
-        for obj in map.get_layer_by_name('zones'):
-            if obj.name in ['forward', 'back']:
-                self.transition_zones[obj.name] = pygame.Rect(obj.x, obj.y, obj.width, obj.height)
-            else:
-                rect = pygame.Rect(obj.x, obj.y, obj.width, obj.height)
-                self.patrol_zones.append(rect)
-
         self.checkpoints = []
-        for obj in map.get_layer_by_name('zones'):
-            if obj.name == 'checkpoint':
-                self.checkpoints.append(pygame.Rect(obj.x, obj.y, obj.width, obj.height))
+        try:
+            for obj in map.get_layer_by_name('zones'):
+                if obj.name in ['forward', 'back']:
+                    self.transition_zones[obj.name] = pygame.Rect(obj.x, obj.y, obj.width, obj.height)
+                elif obj.name == 'checkpoint':
+                    self.checkpoints.append(pygame.Rect(obj.x, obj.y, obj.width, obj.height))
+                else:
+                    rect = pygame.Rect(obj.x, obj.y, obj.width, obj.height)
+                    self.patrol_zones.append(rect)
+        except ValueError:
+            pass
 
         if self.transition_target == 'respawn':
             spawn_marker = self.respawn_data.get('marker_name', 'Player')
@@ -239,14 +291,26 @@ class Game:
             spawn_marker = getattr(self, 'respawn_marker', 'Player')
 
         cervus_marker = None
+        player_spawned = False
+        fallback_player_marker = None
         for marker in map.get_layer_by_name('entities'):
+            if marker.name == 'Player':
+                fallback_player_marker = marker
             if marker.name == spawn_marker:
                 self.player.rect.midbottom = (marker.x, marker.y)
                 self.player.player_hitbox.center = self.player.rect.center
                 self.all_sprites.add(self.player)
                 self.player.collision_sprites = self.collision_sprites
+                player_spawned = True
             elif marker.name == 'Cervus':
                 cervus_marker = marker
+
+        if not player_spawned:
+            if fallback_player_marker:
+                self.player.rect.midbottom = (fallback_player_marker.x, fallback_player_marker.y)
+                self.player.player_hitbox.center = self.player.rect.center
+            self.all_sprites.add(self.player)
+            self.player.collision_sprites = self.collision_sprites
 
         # Enemy and boss entities
         for marker in map.get_layer_by_name('entities'):
@@ -271,16 +335,15 @@ class Game:
                 wraith = Fly((marker.x, marker.y), self.all_sprites, self.collision_sprites, self.player, self.range_rect)
             elif marker.name == 'Noliictu':
                 self.noliictu = Noliictu((marker.x, marker.y), self.all_sprites, self.player)
-                noliictu_intro_dialogue(self, self.noliictu)
+                if not self.noliictu_intro_seen:
+                    self.pending_noliictu_intro = True
 
         # Spawn Cervus after player to ensure it's placed behind
         if cervus_marker:
             self.cervus = Cervus((self.player.rect.centerx - 80, self.player.rect.top - 96), self.all_sprites, self.player, self.collision_sprites)
             self.all_sprites.add(self.cervus)
             if hasattr(self.cervus.current_phase, 'main_body'):
-                self.all_sprites.add(self.cervus.current_phase.main_body, layer='behind_ground')
-            if hasattr(self.cervus.current_phase, 'main_body'):
-                self.all_sprites.add(self.cervus.current_phase.main_body, layer='behind_ground')
+                self.all_sprites.add(self.cervus.current_phase.main_body)
 
 
     #method utk nampilin gambar2 buat parallaxny---------------------
@@ -310,6 +373,9 @@ class Game:
             world += 1
             next_key = f"{world}-0"
 
+        if next_key not in self.level_map:
+            return
+
         self.set_checkpoint(next_key)
         self.respawn_marker = 'Player'
         self.transition.start('fade')
@@ -321,11 +387,19 @@ class Game:
         prev_stage = stage - 1
         if prev_stage < 0:
             world -= 1
-            prev_stage = max(
+            prev_stages = [
                 int(k.split('-')[1]) for k in self.level_map
                 if k.startswith(f"{world}-")
-            )
-        self.set_checkpoint(f"{world}-{prev_stage}")   # ← pakai helper
+            ]
+            if not prev_stages:
+                return
+            prev_stage = max(prev_stages)
+
+        prev_key = f"{world}-{prev_stage}"
+        if prev_key not in self.level_map:
+            return
+
+        self.set_checkpoint(prev_key)   # ← pakai helper
         self.respawn_marker = 'Player_back'
         self.player.facing_right = False
         self.transition.start('fade')
@@ -336,27 +410,58 @@ class Game:
         if not data:
             print("❌ Save tidak ditemukan / rusak"); return
 
-        # ganti map bila checkpoint beda
-        if self.level != data["checkpoint"]:
-            self.set_checkpoint(data["checkpoint"])   
-            self.reset_game()
-            self.update_background_assets()
+        # selalu muat ulang map & asset background agar state bersih
+        self.set_checkpoint(data["checkpoint"])
+        self.respawn_marker = 'Player'
+        self.reset_game()
+        self.update_background_assets()
 
         # pulihkan posisi & stats
+        self.reset_player_state(restore_stats=False)
         self.player.rect.topleft = tuple(data["position"])
-        self.player.hp      = data["hp"]
-        self.player.stamina = data["stamina"]
+        self.player.player_hitbox.center = self.player.rect.center
+        self.player.clamp_to_map_bounds()
+
+        saved_hp = data.get("hp", self.player.max_hp)
+        saved_stamina = data.get("stamina", self.player.max_stamina)
+        # Kompatibilitas dengan save lama yang menyimpan hp=0 & stamina=0
+        if saved_hp <= 0:
+            saved_hp = self.player.max_hp
+            if saved_stamina <= 0:
+                saved_stamina = self.player.max_stamina
+        self.player.set_hp(saved_hp)
+        self.player.set_stamina(saved_stamina)
+
+        if "knives" in data:
+            self.player.knives = max(0, min(int(data["knives"]), self.player.max_knives))
+        else:
+            self.player.knives = self.player.max_knives
+
+        if "potions" in data:
+            self.player.potions = max(0, min(int(data["potions"]), self.player.max_potions))
+        else:
+            self.player.potions = self.player.max_potions
+
+        saved_respawn = data.get("respawn_data")
+        if isinstance(saved_respawn, dict) and saved_respawn.get("map_key") in self.level_map:
+            self.respawn_data = dict(saved_respawn)
+        else:
+            self.respawn_data = {
+                'map_key': self.level,
+                'marker_name': 'Player'
+            }
+
         if "level" in data and hasattr(self.player, "level"):
             self.player.level = data["level"]
 
         # ── print aman ──
-        lvl_str = getattr(self.player, "level", "?")
-        print(f"✔  Slot {slot} loaded — LV{lvl_str} @ {self.level}")
+        print(f"✔  Slot {slot} loaded — Stage {self.level} (HP {self.player.get_hp()}/{self.player.max_hp})")
 
         self.game_active = True
+        self.menu_manager.play_level_music(self.level)
 
     def update_background_assets(self):
-        folder_name = self.bg_folder_map.get(self.level.split('-')[0], 'default')
+        folder_name = self.bg_folder_map.get(self.level.split('-')[0], 'outdoor')
 
         self.map = pygame.image.load(f'Assets/Bg/{folder_name}/0.png').convert_alpha()
         self.map_scaled = pygame.transform.scale(self.map, (WINDOW_WIDTH, WINDOW_HEIGHT))
@@ -374,7 +479,7 @@ class Game:
     def run(self):
         while self.running:
             if not self.paused:
-                dt = self.clock.tick(FRAMERATE) / 1000
+                dt = min(self.clock.tick(FRAMERATE) / 1000, 0.05)
             else:
                 self.clock.tick(FRAMERATE)
                 dt = 0
@@ -389,16 +494,24 @@ class Game:
                 if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
                     if self.game_active:
                         self.menu_manager.pause_menu()
-            #klo mencet e pas collide sma rect checkpoint, respawnny jdi disitu
-            keys = pygame.key.get_pressed()
-            if keys[pygame.K_e]:
-                for checkpoint in self.checkpoints:
-                    if checkpoint.colliderect(self.player.player_hitbox):
-                        self.respawn_data = {
-                            'map_key': self.level,
-                            'marker_name': 'Player_rest'
-                        }
-                        print("Checkpoint activated!")
+                #klo mencet e pas collide sma rect checkpoint, respawnny jdi disitu
+                if event.type == pygame.KEYDOWN and event.key == pygame.K_e:
+                    if self.game_active and not self.paused and not self.transition.active:
+                        for checkpoint in self.checkpoints:
+                            if checkpoint.colliderect(self.player.player_hitbox):
+                                self.respawn_data = {
+                                    'map_key': self.level,
+                                    'marker_name': 'Player_rest'
+                                }
+                                self.player.set_hp(self.player.max_hp)
+                                self.player.set_stamina(self.player.max_stamina)
+                                self.player.knives = self.player.max_knives
+                                self.player.potions = self.player.max_potions
+                                heal.play()
+                                self.notice_text = "Checkpoint Activated!"
+                                self.notice_until = pygame.time.get_ticks() + 2000
+                                print("Checkpoint activated!")
+                                break
 
             if not self.game_active:
                 self.menu_manager.main_menu()
@@ -429,13 +542,24 @@ class Game:
                                 if hasattr(sprite, 'die'):
                                     sprite.die(instant=True)
 
+                if self.player.player_hitbox.top > self.map_h:
+                    self.player.die()
+
+                # Unlock arena exit after defeating Noliictu
+                if self.level == '2-0' and hasattr(self, 'noliictu') and not self.noliictu.alive():
+                    if 'forward' not in self.transition_zones:
+                        self.transition_zones['forward'] = pygame.Rect(
+                            self.map_w - 16, 24 * TILE_SIZE, 16, 2 * TILE_SIZE
+                        )
+
                 #utk pindah antar levelny
-                if 'forward' in self.transition_zones and self.player.player_hitbox.colliderect(self.transition_zones['forward']):
-                    self.next_level()
-                    self.update_background_assets()
-                if 'back' in self.transition_zones and self.player.player_hitbox.colliderect(self.transition_zones['back']):
-                    self.previous_level()
-                    self.update_background_assets()
+                if not self.player.dead:
+                    if 'forward' in self.transition_zones and self.player.player_hitbox.colliderect(self.transition_zones['forward']):
+                        self.next_level()
+                        self.update_background_assets()
+                    if 'back' in self.transition_zones and self.player.player_hitbox.colliderect(self.transition_zones['back']):
+                        self.previous_level()
+                        self.update_background_assets()
 
             if hasattr(self, 'cervus'):
                 self.cervus.update(dt)
@@ -457,6 +581,14 @@ class Game:
                 self.noliictu_hp_bar.update(self.noliictu.hp)
                 self.noliictu_hp_bar.draw(self.screen)
 
+            if self.notice_text and pygame.time.get_ticks() < self.notice_until:
+                notice_surf = self.notice_font.render(self.notice_text, True, (255, 230, 120))
+                notice_rect = notice_surf.get_rect(midtop=(WINDOW_WIDTH // 2, 16))
+                bg_rect = notice_rect.inflate(16, 8)
+                pygame.draw.rect(self.screen, (0, 0, 0), bg_rect)
+                pygame.draw.rect(self.screen, (255, 230, 120), bg_rect, 1)
+                self.screen.blit(notice_surf, notice_rect)
+
             if self.transition.active:
                 self.transition.draw(self.screen)
                 self.transition.update(self.clock.get_time())
@@ -464,21 +596,24 @@ class Game:
              #respawn thingy
             if self.transition_target and not self.transition.active:
                 if self.transition_target == 'respawn':
-                    self.player.dead = False
-                    self.player.set_hp(self.player.max_hp)
-                    self.player.knives = self.player.max_knives
+                    self.reset_player_state(restore_stats=True)
+                    # Go to checkpoint map
+                    self.set_checkpoint(self.respawn_data.get('map_key', '1-0'))
                     self.update_background_assets()
 
-                    # Go to checkpoint map
-                    self.level = self.respawn_data.get('map_key', '1-0')
-                    self.mapz = self.level_map.get(self.level, 'test.tmx')
-
                     self.reset_game()
+                    self.menu_manager.play_level_music(self.level)
                     self.transition_target = None
                     self.transition.fade_reason = None
                 else:
                     self.reset_game()
+                    self.menu_manager.play_level_music(self.level)
                     self.transition_target = None
+
+            if self.pending_noliictu_intro and not self.transition.active and hasattr(self, 'noliictu'):
+                self.pending_noliictu_intro = False
+                self.noliictu_intro_seen = True
+                noliictu_intro_dialogue(self, self.noliictu)
 
             pygame.display.update()
 
