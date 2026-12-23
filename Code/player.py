@@ -16,6 +16,7 @@ class Player(Entity):
         self.image = self.animations[self.get_animation_key()][self.frame_index]
         self.mask = pygame.mask.from_surface(self.image)
         self._last_visual_key = None
+        self.draw_layer = 1
         self.rect = self.image.get_rect(midbottom=pos)
         self.collision_sprites = collision_sprites
         self.groupss = groups

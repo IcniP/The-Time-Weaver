@@ -153,7 +153,8 @@ class Game:
         self.menu_manager = MainMenuManager(self.screen, self)
         self.ui = UserInterface(self.screen)
 
-        self.cervus_hp_bar = BossHealthBar(max_health=800, length=400, pos=(WINDOW_WIDTH//2 - 200, 320), name="Cervus The Devourer")
+        self.cervus_p1_hp_bar = BossHealthBar(max_health=Cervus.PHASE1_HP, length=400, pos=(WINDOW_WIDTH//2 - 200, 320), name="Cervus")
+        self.cervus_hp_bar = BossHealthBar(max_health=Cervus.PHASE2_HP, length=400, pos=(WINDOW_WIDTH//2 - 200, 320), name="Cervus The Devourer")
         self.noliictu_hp_bar = BossHealthBar(max_health=3000, length=400, pos=(WINDOW_WIDTH//2 - 200, 320), name ="Noliictu The One who stands above all")
 
         #checkpoints n respawn thingy----------------------------------------
@@ -332,13 +333,19 @@ class Game:
                 if not self.noliictu_intro_seen:
                     self.pending_noliictu_intro = True
 
-        # Spawn Cervus after player to ensure it's placed behind
+        # Spawn Cervus in arena (Phase 1 starts slightly offset from player drop; Phase 2 centers on arena)
         if cervus_marker:
-            self.cervus = Cervus((self.player.rect.centerx - 80, self.player.rect.top - 96), self.all_sprites, self.player, self.collision_sprites)
+            arena_floor_y = self.map_h - TILE_SIZE
+            self.cervus = Cervus(
+                (cervus_marker.x + 160, arena_floor_y),
+                self.all_sprites,
+                self.player,
+                self.collision_sprites,
+                arena_center_x=cervus_marker.x,
+                floor_y=arena_floor_y,
+            )
+            self.cervus_p1_hp_bar.reset()
             self.cervus_hp_bar.reset()
-            self.all_sprites.add(self.cervus)
-            if hasattr(self.cervus.current_phase, 'main_body'):
-                self.all_sprites.add(self.cervus.current_phase.main_body)
 
 
     #method utk nampilin gambar2 buat parallaxny---------------------
@@ -553,21 +560,19 @@ class Game:
                         self.previous_level()
                         self.update_background_assets()
 
-            if hasattr(self, 'cervus'):
-                self.cervus.update(dt)
-                if hasattr(self.cervus.current_phase, 'main_body'):
-                    if self.cervus.current_phase.main_body not in self.all_sprites:
-                        self.all_sprites.add(self.cervus.current_phase.main_body)
-
             self.screen.blit(self.map_scaled, (0, 0))
             self.draw_parallax_layers(self.player.rect.center)
             self.all_sprites.draw(self.player.rect.center + self.shake_offset, self.map_w, self.map_h)
             self.draw_branches_layer(self.player.rect.center)
             self.ui.draw(self.player)
 
-            if hasattr(self, 'cervus') and hasattr(self.cervus.current_phase, 'main_body'):
-                self.cervus_hp_bar.update(self.cervus.current_phase.main_body.hp)
-                self.cervus_hp_bar.draw(self.screen)
+            if hasattr(self, 'cervus') and not self.cervus.defeated:
+                if self.cervus.phase == 1:
+                    self.cervus_p1_hp_bar.update(self.cervus.current_phase.hp)
+                    self.cervus_p1_hp_bar.draw(self.screen)
+                elif self.cervus.phase == 2 and hasattr(self.cervus.current_phase, 'main_body'):
+                    self.cervus_hp_bar.update(self.cervus.current_phase.main_body.hp)
+                    self.cervus_hp_bar.draw(self.screen)
 
             if hasattr(self, 'noliictu') and self.noliictu.alive():
                 self.noliictu_hp_bar.update(self.noliictu.hp)

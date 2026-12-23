@@ -69,7 +69,7 @@ class BossHealthBar:
         self.target_health = max_health
         self.health_bar_length = length
         self.health_ratio = self.max_health / self.health_bar_length
-        self.health_change_speed = 5
+        self.health_change_speed = max(0.05, self.max_health / 500)
         self.pos = pos  # (x, y)
         self.name = name
         self.font = pygame.font.Font('Assets/Fonts/m5x7.ttf', 20)

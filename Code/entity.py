@@ -21,7 +21,7 @@ class AllSprites(pygame.sprite.Group):
             shake_y = random.randint(-game.shake_intensity, game.shake_intensity)
             self.offset += pygame.Vector2(shake_x, shake_y)
 
-        for sprite in self:
+        for sprite in sorted(self, key=lambda s: getattr(s, 'draw_layer', 0)):
             if sprite.image and sprite.rect:
                 self.display_surface.blit(sprite.image, pygame.Vector2(sprite.rect.topleft) + self.offset)
             if hasattr(sprite, 'draw'):
