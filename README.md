@@ -14,11 +14,13 @@ This game offers challange to those who want to try it.
 * [Aseprite](https://store.steampowered.com/app/431730/Aseprite/)
 
 ## Screenshots
-![image](https://github.com/user-attachments/assets/81fb6f7e-61aa-4c61-8561-95874bf942cf)
-![2025-05-30 23-14-18 00_00_16_04 Still001](https://github.com/user-attachments/assets/fbf92536-81b8-49cd-aca7-cf3aa43d2c13)
-![2025-05-30 23-14-18 00_01_22_08 Still004](https://github.com/user-attachments/assets/76b42731-9cd6-4d71-8efa-49de0c3fd45b)
-![2025-05-30 23-14-18 00_02_56_23 Still005](https://github.com/user-attachments/assets/545b8c34-5b4e-4c92-81fe-7463bd9ae56b)
-![2025-05-30 23-14-18 00_00_42_07 Still002](https://github.com/user-attachments/assets/f59409c0-3850-4fd6-8416-32561bb86f5b)
+![Main Menu](Assets/Screenshots/01_main_menu.png)
+![World 1 - Outdoor1](Assets/Screenshots/02_outdoor_world1.png)
+![World 1 - Outdoor2](Assets/Screenshots/02_outdoor_world2.png)
+![World 2 - Noliictu Boss Arena](Assets/Screenshots/03_noliictu_boss.png)
+![World 3 - Cervus Boss Arena](Assets/Screenshots/04_cervus_boss.png)
+![Screen - The End Screen](Assets/Screenshots/05_end_screen.png)
+![Screen - You Died Screen](Assets/Screenshots/06_dead_screen.png)
 
 ## How To Run
 
@@ -26,7 +28,7 @@ This game offers challange to those who want to try it.
 ```bash
 pip install -r requirements.txt
 ```
-*(Or manually: `pip install pygame-ce PyTMX`)*
+*(Or manually: `pip install pygame-ce PyTMX numpy`)*
 
 2. Run the game (works from either the project root or the `Code/` directory):
 ```bash
@@ -44,7 +46,7 @@ python Code/main.py
 * **ESC**: Pause / Resume menu
 
 ## Class Diagram
-![lLbVZzku4N_tf_3R-L07Q84-ve9BxYvjKEHGTDjdOYoEBTvIf40ExNNQVlUQeZWYjO8s3cwRXopr8pb_XZE_eUGVFO6ZqEcDVrIc1mVTjj7W_NiYfmw1y5DZpOFwWji_RZR3pFOlqE7stvljxT-RhMySeXaV6csRnt7iWZ7AdCOdq5hutYb2dzTQhPLNripmNiCLtVZGGJ-DX6z0enm1ZMV](https://github.com/user-attachments/assets/fcea5235-6d1b-4b43-9e5a-dde0350bb692)
+![alt text](image.png)
 
 ## Contributors
 | Name | NIM | Contributions | Github |
