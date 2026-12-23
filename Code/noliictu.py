@@ -29,7 +29,7 @@ class Knive(pygame.sprite.Sprite):
 
         self.mask = pygame.mask.from_surface(self.image)
 
-        self.speed = 520 #projectile speed
+        self.speed = 340 #projectile speed
         self.damage = 1  # Damage ke player
 
     def update(self, dt):
@@ -58,7 +58,7 @@ class RainKnive(pygame.sprite.Sprite):
         self.rect = self.image.get_rect(midtop=(random.randint(0, 1900), -50))
         self.mask = pygame.mask.from_surface(self.image)
 
-        self.speed = 400  # kecepatan jatuh
+        self.speed = 260  # kecepatan jatuh
         self.player = player
         self.damage = 1
 
@@ -86,7 +86,7 @@ class ArcSwordFollow(pygame.sprite.Sprite):
 
         self.mask = pygame.mask.from_surface(self.image)
         self.follow_player = True
-        self.speed = 500
+        self.speed = 330
         self.damage = 1
         self.direction = pygame.Vector2(0, 0)
 
@@ -188,7 +188,7 @@ class Noliictu(BossBase):
         self.recovering_after_ult = False
         self.ult_knives_group = groups  
         self.ult_spawn_timer = 0
-        self.ult_spawn_interval = 0.1
+        self.ult_spawn_interval = 0.14
 
         self.after_ult_teleport = False
         #second attacko

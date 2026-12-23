@@ -2,7 +2,7 @@ import math
 from os.path import join
 import pygame
 
-from effects import FireBlast, wraith_attack, wraith_hit
+from effects import FireBlast, draw_windup_glint, wraith_attack, wraith_hit
 from entity import Entity
 from settings import TILE_SIZE, WINDOW_HEIGHT, WINDOW_WIDTH, load_animation_frames, load_image_cached, resource_path
 
@@ -33,6 +33,9 @@ class Fly(Entity):
         # Attack
         self.attack_cd = 3000  # ms
         self.last_attack_time = 0
+        self.winding_up = False
+        self.windup_timer = 0.0
+        self.windup_duration = 0.4
         self.projectiles = groups  # will spawn projectiles into AllSprites
 
         self.entity_hitbox = pygame.Rect(0, 0, 32, 32)
@@ -70,9 +73,16 @@ class Fly(Entity):
         surf.set_colorkey((0, 0, 0))
         self.image = surf
         self.direction = pygame.math.Vector2(0, 0)
+        self.winding_up = False
         self.attacking = False
 
     def move(self, dt=0):
+        if self.winding_up:
+            # Face player while telegraphing claw attack
+            dx = self.player.player_hitbox.centerx - self.rect.centerx
+            self.facing_right = dx < 0
+            return
+
         self.rect.x += self.direction.x * self.speed * dt
 
         if self.rect.centerx < self.left_bound:
@@ -125,14 +135,32 @@ class Fly(Entity):
         if not self.facing_right:
             self.image = pygame.transform.flip(self.image, True, False)
 
+    def draw(self, surface, offset):
+        if self.death_time != 0 or not self.winding_up:
+            return
+        progress = min(1.0, max(0.0, self.windup_timer / self.windup_duration))
+        # Wraith sprites face left when facing_right=True; place glint on claws facing player
+        px = self.player.player_hitbox.centerx
+        claw_dir = 1 if px >= self.rect.centerx else -1
+        gx = self.rect.centerx + claw_dir * 11
+        gy = self.rect.centery + 5
+        draw_windup_glint(surface, (gx + offset.x, gy + offset.y), progress, color=(255, 255, 255), max_radius=7)
+
     def update(self, dt):
         now = pygame.time.get_ticks()
 
         if self.death_time == 0:
             self.entity_hitbox.center = self.rect.center
             self.move(dt)
-            if self.can_attack():
-                self.shoot()
+            if self.winding_up:
+                self.windup_timer += dt
+                if self.windup_timer >= self.windup_duration:
+                    self.winding_up = False
+                    self.windup_timer = 0.0
+                    self.shoot()
+            elif self.can_attack():
+                self.winding_up = True
+                self.windup_timer = 0.0
             self.update_animation(dt)
         elif now - self.death_time >= self.death_duration:
             self.kill()

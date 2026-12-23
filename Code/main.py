@@ -72,7 +72,7 @@ def noliictu_intro_dialogue(game, noliictu):
         # GAMESCENE DITAMPILKAN dulu
         game.screen.blit(game.map_scaled, (0, 0))
         game.draw_parallax_layers(game.player.rect.center)
-        game.all_sprites.draw(game.player.rect.center, game.map_w, game.map_h)
+        game.all_sprites.draw(game.player.rect.center, game.map_w, game.camera_map_h)
         game.draw_branches_layer(game.player.rect.center)
         game.ui.draw(game.player)
 
@@ -91,6 +91,75 @@ def noliictu_intro_dialogue(game, noliictu):
 
         pygame.display.update()
         game.clock.tick(FRAMERATE)
+
+    game.paused = False
+
+
+def show_ending_screen(game):
+    """Display 'THE END' followed by 'Thank You For Playing!', then return to Cervus's empty arena."""
+    game.paused = True
+    title_font = pygame.font.Font(resource_path('Assets', 'Fonts', 'm5x7.ttf'), 76)
+    sub_font = pygame.font.Font(resource_path('Assets', 'Fonts', 'm5x7.ttf'), 28)
+    hint_font = pygame.font.Font(resource_path('Assets', 'Fonts', 'm5x7.ttf'), 20)
+
+    screens = [
+        (
+            "THE END",
+            "The timeline has been woven.",
+            "Press SPACE / ENTER or Click to continue",
+        ),
+        (
+            "Thank You For Playing!",
+            "The Time Weaver",
+            "Press SPACE / ENTER or Click to return to the arena",
+        ),
+    ]
+
+    fade_surf = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT))
+    fade_surf.fill((0, 0, 0))
+    pygame.event.clear()
+
+    for heading, subtitle, prompt in screens:
+        if not game.running:
+            break
+
+        title_surf = title_font.render(heading, True, (255, 230, 150))
+        sub_surf = sub_font.render(subtitle, True, (235, 235, 235))
+        hint_surf = hint_font.render(prompt, True, (170, 170, 170))
+
+        title_rect = title_surf.get_rect(center=(WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2 - 36))
+        sub_rect = sub_surf.get_rect(center=(WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2 + 16))
+        hint_rect = hint_surf.get_rect(center=(WINDOW_WIDTH // 2, WINDOW_HEIGHT - 36))
+
+        start_ms = pygame.time.get_ticks()
+        fade_ms = 700
+        waiting = True
+
+        while waiting and game.running:
+            elapsed = pygame.time.get_ticks() - start_ms
+            for event in pygame.event.get():
+                if event.type == pygame.QUIT:
+                    game.running = False
+                    waiting = False
+                    break
+                if elapsed >= 350 and event.type in (pygame.KEYDOWN, pygame.MOUSEBUTTONDOWN):
+                    if event.type == pygame.KEYDOWN and event.key not in (pygame.K_SPACE, pygame.K_RETURN, pygame.K_ESCAPE):
+                        continue
+                    waiting = False
+                    break
+
+            game.screen.fill((0, 0, 0))
+            game.screen.blit(title_surf, title_rect)
+            game.screen.blit(sub_surf, sub_rect)
+            if elapsed >= fade_ms:
+                game.screen.blit(hint_surf, hint_rect)
+            else:
+                alpha = int(255 * (1.0 - elapsed / fade_ms))
+                fade_surf.set_alpha(max(0, min(255, alpha)))
+                game.screen.blit(fade_surf, (0, 0))
+
+            pygame.display.update()
+            game.clock.tick(FRAMERATE)
 
     game.paused = False
 
@@ -154,9 +223,11 @@ class Game:
         self.menu_manager = MainMenuManager(self.screen, self)
         self.ui = UserInterface(self.screen)
 
-        self.cervus_p1_hp_bar = BossHealthBar(max_health=Cervus.PHASE1_HP, length=400, pos=(WINDOW_WIDTH//2 - 200, 320), name="Cervus")
-        self.cervus_hp_bar = BossHealthBar(max_health=Cervus.PHASE2_HP, length=400, pos=(WINDOW_WIDTH//2 - 200, 320), name="Cervus The Devourer")
-        self.noliictu_hp_bar = BossHealthBar(max_health=3000, length=400, pos=(WINDOW_WIDTH//2 - 200, 320), name ="Noliictu The One who stands above all")
+        boss_bar_w = 360
+        boss_bar_pos = (WINDOW_WIDTH // 2 - boss_bar_w // 2, 26)
+        self.cervus_p1_hp_bar = BossHealthBar(max_health=Cervus.PHASE1_HP, length=boss_bar_w, pos=boss_bar_pos, name="Cervus", height=6)
+        self.cervus_hp_bar = BossHealthBar(max_health=Cervus.PHASE2_HP, length=boss_bar_w, pos=boss_bar_pos, name="Cervus The Devourer", height=6)
+        self.noliictu_hp_bar = BossHealthBar(max_health=3000, length=boss_bar_w, pos=boss_bar_pos, name="Noliictu The One who stands above all", height=6)
 
         #checkpoints n respawn thingy----------------------------------------
         self.respawn_marker = 'Player'
@@ -166,6 +237,7 @@ class Game:
         }
         self.noliictu_intro_seen = False
         self.pending_noliictu_intro = False
+        self.defeated_bosses = set()
         self.notice_text = ""
         self.notice_until = 0
         self.notice_font = pygame.font.Font(resource_path('Assets', 'Fonts', 'm5x7.ttf'), 24)
@@ -212,6 +284,8 @@ class Game:
         map = load_pygame(resource_path('data', 'maps', self.mapz))
         self.map_w = map.width * TILE_SIZE
         self.map_h = map.height * TILE_SIZE
+        # In Noliictu's arena (floor at row 26), stop camera 1 tile below floor surface (row 27 = 864px)
+        self.camera_map_h = 27 * TILE_SIZE if self.level == '2-0' else self.map_h
 
         try:
             range_layer = map.get_layer_by_name('range')
@@ -315,13 +389,21 @@ class Game:
                         break
                 wraith = Fly((marker.x, marker.y), self.all_sprites, self.collision_sprites, self.player, self.range_rect)
             elif marker.name == 'Noliictu':
-                self.noliictu = Noliictu((marker.x, marker.y), self.all_sprites, self.player)
-                self.noliictu_hp_bar.reset()
-                if not self.noliictu_intro_seen:
-                    self.pending_noliictu_intro = True
+                if 'Noliictu' in self.defeated_bosses:
+                    self.transition_zones['forward'] = pygame.Rect(
+                        self.map_w - 16, 24 * TILE_SIZE, 16, 2 * TILE_SIZE
+                    )
+                    self.transition_zones['back'] = pygame.Rect(
+                        0, 24 * TILE_SIZE, 16, 2 * TILE_SIZE
+                    )
+                else:
+                    self.noliictu = Noliictu((marker.x, marker.y), self.all_sprites, self.player)
+                    self.noliictu_hp_bar.reset()
+                    if not self.noliictu_intro_seen:
+                        self.pending_noliictu_intro = True
 
-        # Spawn Cervus in arena (Phase 1 starts slightly offset from player drop; Phase 2 centers on arena)
-        if cervus_marker:
+        # Spawn Cervus in arena if not already defeated
+        if cervus_marker and 'Cervus' not in self.defeated_bosses:
             arena_floor_y = self.map_h - TILE_SIZE
             self.cervus = Cervus(
                 (cervus_marker.x + 160, arena_floor_y),
@@ -398,6 +480,12 @@ class Game:
         data = SaveManager.load_game(slot)
         if not data:
             print("❌ Save tidak ditemukan / rusak"); return
+
+        # pulihkan daftar boss yang sudah dikalahkan sebelum muat map
+        saved_bosses = data.get("defeated_bosses", [])
+        self.defeated_bosses = set(saved_bosses) if isinstance(saved_bosses, list) else set()
+        if 'Noliictu' in self.defeated_bosses:
+            self.noliictu_intro_seen = True
 
         # selalu muat ulang map & asset background agar state bersih
         self.set_checkpoint(data["checkpoint"])
@@ -530,12 +618,27 @@ class Game:
                 if self.player.player_hitbox.top > self.map_h:
                     self.player.die()
 
-                # Unlock arena exit after defeating Noliictu
+                # Unlock arena exits & record permanent defeat after defeating Noliictu
                 if self.level == '2-0' and hasattr(self, 'noliictu') and not self.noliictu.alive():
+                    if 'Noliictu' not in self.defeated_bosses:
+                        self.defeated_bosses.add('Noliictu')
+                        self.menu_manager.play_level_music(self.level)
                     if 'forward' not in self.transition_zones:
                         self.transition_zones['forward'] = pygame.Rect(
                             self.map_w - 16, 24 * TILE_SIZE, 16, 2 * TILE_SIZE
                         )
+                    if 'back' not in self.transition_zones:
+                        self.transition_zones['back'] = pygame.Rect(
+                            0, 24 * TILE_SIZE, 16, 2 * TILE_SIZE
+                        )
+
+                # Record permanent defeat & show ending screens after defeating Cervus
+                if self.level == '3-5' and hasattr(self, 'cervus') and self.cervus.defeated:
+                    if 'Cervus' not in self.defeated_bosses:
+                        self.defeated_bosses.add('Cervus')
+                        show_ending_screen(self)
+                        # Return player to Cervus's empty arena with clean state
+                        self.reset_player_state(restore_stats=False)
 
                 #utk pindah antar levelny
                 if not self.player.dead:
@@ -548,7 +651,7 @@ class Game:
 
             self.screen.blit(self.map_scaled, (0, 0))
             self.draw_parallax_layers(self.player.rect.center)
-            self.all_sprites.draw(self.player.rect.center + self.shake_offset, self.map_w, self.map_h)
+            self.all_sprites.draw(self.player.rect.center + self.shake_offset, self.map_w, self.camera_map_h)
             self.draw_branches_layer(self.player.rect.center)
             self.ui.draw(self.player)
 

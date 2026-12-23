@@ -63,7 +63,8 @@ class MainMenuManager:
         self.lobby_music.play(loops=-1)
 
     def play_level_music(self, level_key):
-        target = 'boss' if level_key == '2-0' else 'level'
+        boss_alive = (level_key == '2-0') and ('Noliictu' not in getattr(self.game, 'defeated_bosses', set()))
+        target = 'boss' if boss_alive else 'level'
         if self.current_track == target:
             return
         self.lobby_music.stop()
@@ -99,6 +100,7 @@ class MainMenuManager:
                                 checkpoint=self.game.level,
                                 slot=slot,
                                 respawn_data=self.game.respawn_data,
+                                defeated_bosses=self.game.defeated_bosses,
                             )
                             self.flash_text(f"Saved to Slot {slot}!", 1.2)
                             return
@@ -223,6 +225,7 @@ class MainMenuManager:
                             'marker_name': 'Player'
                         }
                         self.game.noliictu_intro_seen = False
+                        self.game.defeated_bosses = set()
                         self.game.reset_player_state(restore_stats=True)
                         self.game.reset_game()
                         self.game.update_background_assets()

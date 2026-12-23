@@ -45,6 +45,37 @@ def set_sfx_volume(master_volume):
         snd.set_volume(max(0.0, min(1.0, base_vol * clamped)))
 
 
+def draw_windup_glint(surface, center, progress, color=(255, 255, 255), core_color=(255, 255, 255), max_radius=8):
+    """Draw a crisp, fast white 4-point star glint telegraph at screen position `center`."""
+    p = max(0.0, min(1.0, float(progress)))
+    # Fast sharp flash curve: quick rise and crisp peak
+    intensity = 0.25 + 0.75 * (p ** 0.5)
+    r_main = max(2, int(max_radius * intensity))
+    r_diag = max(1, int(r_main * 0.4))
+    cx, cy = int(center[0]), int(center[1])
+
+    # Subtle soft white glow
+    halo_r = r_main + 2
+    halo_surf = pygame.Surface((halo_r * 2 + 2, halo_r * 2 + 2), pygame.SRCALPHA)
+    hc = (halo_r + 1, halo_r + 1)
+    pygame.draw.circle(halo_surf, (235, 245, 255, int(60 + 110 * p)), hc, max(2, int(r_main * 0.55)))
+    surface.blit(halo_surf, (cx - hc[0], cy - hc[1]))
+
+    # Sharp thin 4-point star
+    pygame.draw.polygon(
+        surface,
+        color,
+        [(cx, cy - r_main), (cx + 1, cy - 1), (cx + r_main, cy), (cx + 1, cy + 1),
+         (cx, cy + r_main), (cx - 1, cy + 1), (cx - r_main, cy), (cx - 1, cy - 1)],
+    )
+    pygame.draw.line(surface, color, (cx - r_diag, cy - r_diag), (cx + r_diag, cy + r_diag), 1)
+    pygame.draw.line(surface, color, (cx - r_diag, cy + r_diag), (cx + r_diag, cy - r_diag), 1)
+
+    # Small bright white core
+    core_r = 1 if p < 0.5 else 2
+    pygame.draw.circle(surface, core_color, (cx, cy), core_r)
+
+
 # sounds
 heal = _load_sound('heal.mp3', 1.0)
 hurt = _load_sound('hurt.mp3', 1.0)

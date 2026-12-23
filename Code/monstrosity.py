@@ -2,7 +2,7 @@ import random
 from os.path import join
 import pygame
 
-from effects import StompDust, bookie_die, bookie_hit, bookie_stomp
+from effects import StompDust, bookie_die, bookie_hit, bookie_stomp, draw_windup_glint
 from entity import Entity, KnifeDrop, resolve_tile_collisions
 from settings import TILE_SIZE, load_image_cached, resource_path
 
@@ -37,6 +37,10 @@ class Monstrosity(Entity):
         self.jump_distance = TILE_SIZE * 5
         self.impact_radius = TILE_SIZE * 2
         self.has_impacted = False
+        self.winding_up = False
+        self.windup_timer = 0.0
+        self.windup_duration = 0.4
+        self.pending_jump_dir = 1
 
         #hp
         self.__hp = 5
@@ -76,16 +80,28 @@ class Monstrosity(Entity):
         px, py = self.player_ref.player_hitbox.center
         ex, ey = self.entity_hitbox.center
 
+        if self.winding_up:
+            self.direction.x = 0
+            self.windup_timer += dt
+            if self.windup_timer >= self.windup_duration:
+                self.winding_up = False
+                self.windup_timer = 0.0
+                self.last_jump_time = now
+                self.direction.y = self.jump_speed
+                self.direction.x = self.pending_jump_dir
+                self.facing_right = self.direction.x < 0
+                self.has_impacted = False
+            return
+
         distance_x = abs(px - ex)
         same_height = abs(py - ey) < TILE_SIZE
 
         if distance_x <= TILE_SIZE * 5 and same_height and self.direction.y == 0:
             if now - self.last_jump_time >= self.jump_cd:
-                self.last_jump_time = now
-                self.direction.y = self.jump_speed
-                self.direction.x = 1 if px > ex else -1
-                self.facing_right = self.direction.x < 0
-                self.has_impacted = False
+                self.winding_up = True
+                self.windup_timer = 0.0
+                self.pending_jump_dir = 1 if px > ex else -1
+                self.facing_right = self.pending_jump_dir < 0
     
     def handle_impact(self):
         if self.has_impacted:
@@ -144,6 +160,7 @@ class Monstrosity(Entity):
         surf.set_colorkey((0, 0, 0))
         self.image = surf
         self.direction = pygame.math.Vector2(0, 0)
+        self.winding_up = False
         self.attacking = False
 
         if random.randint(1, 100) <= 40:
@@ -169,6 +186,15 @@ class Monstrosity(Entity):
         self.image = self.animations[self.get_animation_key()]
         if not self.facing_right:
             self.image = pygame.transform.flip(self.image, True, False)
+
+    def draw(self, surface, offset):
+        if self.death_time != 0 or not self.winding_up:
+            return
+        progress = min(1.0, max(0.0, self.windup_timer / self.windup_duration))
+        # Upper front corner of Bookie's body
+        gx = (self.entity_hitbox.right - 4) if self.pending_jump_dir > 0 else (self.entity_hitbox.left + 4)
+        gy = self.entity_hitbox.top + 4
+        draw_windup_glint(surface, (gx + offset.x, gy + offset.y), progress, color=(255, 255, 255), max_radius=8)
 
     def update(self, dt):
         now = pygame.time.get_ticks()

@@ -66,19 +66,20 @@ class UserInterface:
         )
  #mista Jesta
 class BossHealthBar:
-    def __init__(self, max_health, length, pos, name='Boss'):
+    def __init__(self, max_health, length, pos, name='Boss', height=6):
         self.max_health = max_health
         self.current_health = max_health
         self.target_health = max_health
         self.health_bar_length = length
+        self.bar_height = height
         self.health_ratio = self.max_health / self.health_bar_length
         self.health_change_speed = max(0.05, self.max_health / 500)
         self.pos = pos  # (x, y)
         self.name = name
-        self.font = pygame.font.Font(resource_path('Assets', 'Fonts', 'm5x7.ttf'), 20)
+        self.font = pygame.font.Font(resource_path('Assets', 'Fonts', 'm5x7.ttf'), 18)
         self.text_surface = self.font.render(self.name, True, (255, 255, 255))
         self.text_rect = self.text_surface.get_rect(
-            midbottom=(self.pos[0] + self.health_bar_length // 2, self.pos[1] - 5)
+            midbottom=(self.pos[0] + self.health_bar_length // 2, self.pos[1] - 3)
         )
 
     def reset(self):
@@ -94,7 +95,8 @@ class BossHealthBar:
         elif self.current_health > self.target_health:
             self.current_health = max(self.current_health - self.health_change_speed, self.target_health)
 
-        bg_rect = pygame.Rect(self.pos[0], self.pos[1], self.health_bar_length, 12)
+        h = self.bar_height
+        bg_rect = pygame.Rect(self.pos[0], self.pos[1], self.health_bar_length, h)
         pygame.draw.rect(surface, (30, 30, 30), bg_rect)
 
         current_width = int(self.current_health / self.health_ratio)
@@ -102,19 +104,19 @@ class BossHealthBar:
 
         if self.current_health > self.target_health:
             # Taking damage: red actual HP + yellow trailing drain bar
-            bar_rect = pygame.Rect(self.pos[0], self.pos[1], target_width, 12)
-            drain_rect = pygame.Rect(self.pos[0] + target_width, self.pos[1], current_width - target_width, 12)
+            bar_rect = pygame.Rect(self.pos[0], self.pos[1], target_width, h)
+            drain_rect = pygame.Rect(self.pos[0] + target_width, self.pos[1], current_width - target_width, h)
             pygame.draw.rect(surface, (200, 30, 30), bar_rect)
             pygame.draw.rect(surface, (255, 220, 40), drain_rect)
         elif self.current_health < self.target_health:
             # Healing: red current HP + green incoming heal bar
-            bar_rect = pygame.Rect(self.pos[0], self.pos[1], current_width, 12)
-            heal_rect = pygame.Rect(self.pos[0] + current_width, self.pos[1], target_width - current_width, 12)
+            bar_rect = pygame.Rect(self.pos[0], self.pos[1], current_width, h)
+            heal_rect = pygame.Rect(self.pos[0] + current_width, self.pos[1], target_width - current_width, h)
             pygame.draw.rect(surface, (200, 30, 30), bar_rect)
             pygame.draw.rect(surface, (40, 220, 80), heal_rect)
         else:
-            bar_rect = pygame.Rect(self.pos[0], self.pos[1], current_width, 12)
+            bar_rect = pygame.Rect(self.pos[0], self.pos[1], current_width, h)
             pygame.draw.rect(surface, (200, 30, 30), bar_rect)
 
-        pygame.draw.rect(surface, (255, 255, 255), bg_rect, 2)
+        pygame.draw.rect(surface, (255, 255, 255), bg_rect, 1)
         surface.blit(self.text_surface, self.text_rect)

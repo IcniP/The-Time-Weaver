@@ -2,7 +2,7 @@ import random
 from os.path import join
 import pygame
 
-from effects import skelly_die, skelly_hit
+from effects import draw_windup_glint, skelly_die, skelly_hit
 from entity import Entity, KnifeDrop, PotionDrop, resolve_tile_collisions
 from settings import TILE_SIZE, load_animation_frames, resource_path
 
@@ -43,9 +43,10 @@ class Humanoid(Entity):
 
         # Combat
         #attack delay before executing it
-        self.attack_windup = 1000  # milliseconds before the attack executes
+        self.attack_windup = 450  # milliseconds before sword/axe executes
+        self.spear_windup = 650  # milliseconds before spear thrust executes
         self.attack_started_time = 0
-        self.attack_ready = False  # set True when wind-up ends
+        self.attack_ready = False  # set True when wind-up is active
         self.damage_applied = False
         
         #sword n axe
@@ -164,10 +165,23 @@ class Humanoid(Entity):
             self.move()
             return
 
+        current_time = pygame.time.get_ticks()
+
+        # Commit to wind-up even if the player moves away from range
+        if self.attack_ready:
+            self.direction.x = 0
+            if current_time - self.attack_started_time >= self.attack_windup:
+                self.attacking = True
+                self.attack_ready = False
+                self.damage_applied = False
+                self.state = 'attack'
+                self.frame_index = 0
+                self.last_attack_time = current_time
+            return
+
         player = self.player_ref
 
         if not self.zone or not self.zone.colliderect(player.player_hitbox):
-            self.attack_ready = False
             self.move()
             return
 
@@ -186,11 +200,9 @@ class Humanoid(Entity):
             dx = px - ex
             self.direction.x = 1 if dx > 5 else -1 if dx < -5 else 0
 
-            current_time = pygame.time.get_ticks()
             distance_x = abs(px - ex)
 
             if distance_x > TILE_SIZE:
-                self.attack_ready = False
                 self.direction.x = 1 if px > ex else -1
             else:
                 self.direction.x = 0
@@ -198,23 +210,11 @@ class Humanoid(Entity):
                 if self.attacking or current_time - self.last_attack_time <= self.attack_cd:
                     return
 
-                if not self.attack_ready:
-                    self.attack_started_time = current_time
-                    self.attack_ready = True
-                    self.state = 'idle'
-                    self.frame_index = 0
-                    return
-
-                # Delay passed? Then actually attack
-                if self.attack_ready and current_time - self.attack_started_time >= self.attack_windup:
-                    self.attacking = True
-                    self.attack_ready = False
-                    self.damage_applied = False
-                    self.state = 'attack'
-                    self.frame_index = 0
-                    self.last_attack_time = current_time
+                self.attack_started_time = current_time
+                self.attack_ready = True
+                self.state = 'idle'
+                self.frame_index = 0
         else:
-            self.attack_ready = False
             self.move()
 
     def sword_behavior(self):
@@ -276,8 +276,8 @@ class Humanoid(Entity):
             self.state = 'attack'
             self.frame_index = 0
 
-        # --- Do the thrust after 3s passed (even if player left range) ---
-        if self.attack_ready and now - self.attack_started_time >= 3000:
+        # --- Do the thrust after windup passed (even if player left range) ---
+        if self.attack_ready and now - self.attack_started_time >= self.spear_windup:
             if now - self.last_thrust_time >= self.thrust_cd:
                 self.thrusting = True
                 self.thrust_progress = 0
@@ -364,6 +364,24 @@ class Humanoid(Entity):
         self.image = frames[int(self.frame_index)]
         if not self.facing_right:
             self.image = pygame.transform.flip(self.image, True, False)
+
+    def draw(self, surface, offset):
+        if self.death_time != 0 or not self.attack_ready:
+            return
+        now = pygame.time.get_ticks()
+        duration = self.spear_windup if self.type == 'Spear' else self.attack_windup
+        progress = min(1.0, max(0.0, (now - self.attack_started_time) / max(1, duration)))
+        dir_sign = 1 if self.facing_right else -1
+        if self.type == 'Spear':
+            gx = self.entity_hitbox.centerx + dir_sign * 18
+            gy = self.entity_hitbox.centery - 2
+        elif self.type == 'Axe':
+            gx = self.entity_hitbox.centerx + dir_sign * 14
+            gy = self.entity_hitbox.centery - 12
+        else:  # Sword
+            gx = self.entity_hitbox.centerx + dir_sign * 14
+            gy = self.entity_hitbox.centery - 6
+        draw_windup_glint(surface, (gx + offset.x, gy + offset.y), progress, color=(255, 255, 255), max_radius=8)
 
 #-----------------------------------------------Update-----------------------------------------------
     def update(self, dt):

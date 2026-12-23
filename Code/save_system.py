@@ -19,7 +19,7 @@ class SaveManager:
 
     # ────────────────────── API ───────────────────────────
     @staticmethod
-    def save_game(player, checkpoint: str, slot: int = 1, respawn_data: Optional[Dict] = None) -> None:
+    def save_game(player, checkpoint: str, slot: int = 1, respawn_data: Optional[Dict] = None, defeated_bosses=None) -> None:
         """Simpan state player ke file slot<n>.json."""
         SaveManager._ensure_dir()
 
@@ -36,6 +36,8 @@ class SaveManager:
         }
         if respawn_data is not None:
             data["respawn_data"] = dict(respawn_data)
+        if defeated_bosses is not None:
+            data["defeated_bosses"] = sorted(defeated_bosses)
         lvl = getattr(player, "level", None)
         if lvl is not None:
             data["level"] = int(lvl)
