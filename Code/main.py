@@ -12,9 +12,10 @@ from interface import BossHealthBar, ControlsOverlay, UserInterface
 from mainmenu import MainMenuManager, Transition
 from monstrosity import Monstrosity
 from noliictu import Noliictu
+from palette import get_recolored_tile, get_recolored_world_image
 from player import Player
 from save_system import SaveManager
-from settings import FRAMERATE, TILE_SIZE, WINDOW_HEIGHT, WINDOW_WIDTH, load_image_cached, resource_path
+from settings import FRAMERATE, TILE_SIZE, WINDOW_HEIGHT, WINDOW_WIDTH, resource_path
 
 
 def wrap_text(text, font, max_width):
@@ -267,6 +268,11 @@ class Game:
         self.player.attacking = False
         self.player.attacking_two = False
         self.player.attack_locked = False
+        self.player.attack_button_pressed = False
+        self.player.dash_pressed = False
+        self.player.current_combo = 1
+        self.player.frame_index = 0
+        self.player.last_dash_end_time = -self.player.attack_cd_after_dash
         self.player.throwing = False
         self.player.hand_image = None
         self.player.invincible = False
@@ -309,9 +315,12 @@ class Game:
         except ValueError:
             self.range_rects = []
 
-        for x, y, image in map.get_layer_by_name('ground').tiles():
+        ground_layer = map.get_layer_by_name('ground')
+        for x, y, image in ground_layer.tiles():
             if image and image.get_bounding_rect().width > 0:
-                Sprite((x * TILE_SIZE, y * TILE_SIZE), image, (self.all_sprites, self.collision_sprites))
+                gid = ground_layer.data[y][x]
+                recolored = get_recolored_tile(image, (self.mapz, 'ground', gid), role='tile')
+                Sprite((x * TILE_SIZE, y * TILE_SIZE), recolored, (self.all_sprites, self.collision_sprites))
 
         try:
             for pit in map.get_layer_by_name('pits'):
@@ -323,14 +332,20 @@ class Game:
             pass
 
         try:
-            for x, y, image in map.get_layer_by_name('spikes').tiles():
-                Sprite((x * TILE_SIZE, y * TILE_SIZE), image, (self.all_sprites, self.spike_sprites))
+            spikes_layer = map.get_layer_by_name('spikes')
+            for x, y, image in spikes_layer.tiles():
+                gid = spikes_layer.data[y][x]
+                recolored = get_recolored_tile(image, (self.mapz, 'spikes', gid), role='spike')
+                Sprite((x * TILE_SIZE, y * TILE_SIZE), recolored, (self.all_sprites, self.spike_sprites))
         except ValueError:
             pass
 
         try:
-            for x, y, image in map.get_layer_by_name('things').tiles():
-                Sprite((x * TILE_SIZE, y * TILE_SIZE), image, self.all_sprites)
+            things_layer = map.get_layer_by_name('things')
+            for x, y, image in things_layer.tiles():
+                gid = things_layer.data[y][x]
+                recolored = get_recolored_tile(image, (self.mapz, 'things', gid), role='tile')
+                Sprite((x * TILE_SIZE, y * TILE_SIZE), recolored, self.all_sprites)
         except ValueError:
             pass
 
@@ -578,17 +593,17 @@ class Game:
     def update_background_assets(self):
         folder_name = self.bg_folder_map.get(self.level.split('-')[0], 'outdoor')
 
-        self.map = load_image_cached(resource_path('Assets', 'Bg', folder_name, '0.png'))
+        self.map = get_recolored_world_image(resource_path('Assets', 'Bg', folder_name, '0.png'), role='sky')
         self.map_scaled = pygame.transform.scale(self.map, (WINDOW_WIDTH, WINDOW_HEIGHT))
 
         self.parallax_layers = [
-            (load_image_cached(resource_path('Assets', 'Bg', folder_name, '1.png')), 0.2),
-            (load_image_cached(resource_path('Assets', 'Bg', folder_name, '2.png')), 0.3),
-            (load_image_cached(resource_path('Assets', 'Bg', folder_name, '3.png')), 0.4),
-            (load_image_cached(resource_path('Assets', 'Bg', folder_name, '4.png')), 0.5),
+            (get_recolored_world_image(resource_path('Assets', 'Bg', folder_name, '1.png'), role='bg'), 0.2),
+            (get_recolored_world_image(resource_path('Assets', 'Bg', folder_name, '2.png'), role='bg'), 0.3),
+            (get_recolored_world_image(resource_path('Assets', 'Bg', folder_name, '3.png'), role='bg'), 0.4),
+            (get_recolored_world_image(resource_path('Assets', 'Bg', folder_name, '4.png'), role='bg'), 0.5),
         ]
 
-        self.branches_above = load_image_cached(resource_path('Assets', 'Bg', folder_name, '5.png'))
+        self.branches_above = get_recolored_world_image(resource_path('Assets', 'Bg', folder_name, '5.png'), role='bg')
 
     #method run utama gameny-----------------------------------------
     def run(self):

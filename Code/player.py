@@ -60,7 +60,7 @@ class Player(Entity):
         self.dash_cd = 1
         self.time_since_last_dash = 0
         self.attack_cd_after_dash = 500
-        self.last_dash_end_time = 0
+        self.last_dash_end_time = -self.attack_cd_after_dash
 
         # Attack---------
         self.attacking = False
@@ -155,6 +155,8 @@ class Player(Entity):
                 self.is_dashing = False
                 if pygame.time.get_ticks() - self.last_hit_time > self.invincibility_duration:
                     self.invincible = False
+                self.attacking = False
+                self.attacking_two = False
                 self.attack_locked = False
                 self.last_dash_end_time = pygame.time.get_ticks()
                 self.state = 'idle'
@@ -181,24 +183,32 @@ class Player(Entity):
     def attack(self, mouse_pressed):
         current_time = pygame.time.get_ticks()
 
-        #biar nggk bisa attack klo pas nge dash sma cd setelah dashny blm brakhir
-        if self.is_dashing or current_time - self.last_dash_end_time < self.attack_cd_after_dash:
+        # Always release button latch when LMB is up so it never gets stuck during dash/throw/heal
+        if not mouse_pressed[0]:
+            self.attack_button_pressed = False
+            return
+
+        # Prevent attacking during dash, dash recovery, knife throw, or heal animation
+        if (
+            self.is_dashing
+            or self.throwing
+            or self.state == 'heal'
+            or current_time - self.last_dash_end_time < self.attack_cd_after_dash
+        ):
             return
 
         if current_time - self.last_attack_time > self.combo_reset_time:
             self.current_combo = 1
 
-        if mouse_pressed[0] and not self.attack_button_pressed:
-            self.attack_button_pressed = True
-            self.last_attack_time = current_time
-
-            if self.current_combo == 1 and not self.attacking:
+        if not self.attack_button_pressed:
+            if self.current_combo == 1 and not self.attacking and not self.attacking_two:
+                self.attack_button_pressed = True
+                self.last_attack_time = current_time
                 self.start_attack('attack1')
-            elif self.current_combo == 2 and not self.attacking_two:
+            elif self.current_combo == 2 and not self.attacking_two and not self.attacking:
+                self.attack_button_pressed = True
+                self.last_attack_time = current_time
                 self.start_attack('attack2')
-
-        elif not mouse_pressed[0]:
-            self.attack_button_pressed = False
 
     def start_attack(self, state):
         stamina_cost = 0.5
@@ -264,10 +274,12 @@ class Player(Entity):
 
 #-----------------------------------------------using stuffs-----------------------------------------------
     def throw_knife(self, mouse_pressed):
-         if self.knives != 0:
+         if self.knives != 0 and not self.is_dashing and self.state != 'heal':
             if mouse_pressed[2] and not self.throwing:
                 self.throwing = True
                 self.throw_frame_index = 0
+                self.attacking = False
+                self.attacking_two = False
                 self.attack_locked = True
 
                 mouse_pos = pygame.Vector2(pygame.mouse.get_pos())
@@ -357,6 +369,14 @@ class Player(Entity):
         }[self.state]
 
     def update_state(self):
+        # Self-healing invariants so attack flags can never remain orphaned outside attack states
+        if self.state != 'attack1':
+            self.attacking = False
+        if self.state != 'attack2':
+            self.attacking_two = False
+        if not self.throwing and self.state not in ('attack1', 'attack2', 'dash', 'heal'):
+            self.attack_locked = False
+
         if self.attack_locked or self.throwing or self.state in ['heal', 'attack1', 'attack2', 'dash']:
             return
 
@@ -375,6 +395,8 @@ class Player(Entity):
             if self.throw_frame_index >= len(self.throw_hand):
                 self.throw_frame_index = 0
                 self.throwing = False
+                self.attacking = False
+                self.attacking_two = False
                 self.hand_image = None
                 self.state = 'idle'
                 self.attack_locked = False
